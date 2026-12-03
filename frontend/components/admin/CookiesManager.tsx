@@ -44,13 +44,15 @@ function sectionDraft(section: CookieSectionAdminResponse): SectionDraft {
 
 export function CookiesManager() {
   const t = useTranslations("admin.cookies");
-  const tCommon = useTranslations("common");
   const searchParams = useSearchParams();
   const [policy, setPolicy] = useState<CookiesAdminResponse | null>(null);
   const [selectedTarget, setSelectedTarget] = useState<Target>("page");
   const [drafts, setDrafts] = useState<Record<string, SectionDraft>>({});
   const [error, setError] = useState<string | null>(null);
   const [saveNotice, setSaveNotice] = useState<{ id: number; message: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const appliedTargetRef = useRef<string | null>(null);
   const saveNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -78,12 +80,14 @@ export function CookiesManager() {
   useEffect(() => {
     if (!policy) return;
     const requestedTarget = searchParams?.get("target") ?? null;
+    if (!requestedTarget) appliedTargetRef.current = null;
     const requestedSectionSlug = requestedTarget?.startsWith("section:") ? requestedTarget.replace("section:", "") : null;
-    if (
+    if (requestedTarget && appliedTargetRef.current !== requestedTarget && (
       requestedTarget === "page" ||
       requestedTarget === "inventory" ||
       (requestedSectionSlug && policy.sections.some((section) => section.slug === requestedSectionSlug))
-    ) {
+    )) {
+      appliedTargetRef.current = requestedTarget;
       setSelectedTarget(requestedTarget as Target);
       return;
     }
@@ -107,14 +111,14 @@ export function CookiesManager() {
     {
       value: "page",
       label: t("pageSection"),
-      group: "Page",
-      description: "SEO, hero, inventory labels, and table headers",
+      group: t("workspacePage"),
+      description: t("workspaceSummary"),
     },
     {
       value: "inventory",
       label: t("inventorySection"),
-      group: "Inventory",
-      description: `${policy.cookies.length} row${policy.cookies.length === 1 ? "" : "s"} · ${policy.cookies.filter((item) => item.is_active).length} active`,
+      group: t("workspaceInventory"),
+      description: t("workspaceInventorySummary", { count: policy.cookies.length, active: policy.cookies.filter((item) => item.is_active).length }),
     },
     ...policy.sections.map((section) => {
       const draft = drafts[section.slug] ?? sectionDraft(section);
@@ -122,13 +126,13 @@ export function CookiesManager() {
       return {
         value: `section:${section.slug}`,
         label: section.title_en,
-        group: "Policy sections",
-        description: `${paragraphs} paragraph${paragraphs === 1 ? "" : "s"}`,
+        group: t("workspaceSectionGroup"),
+        description: t("workspaceParagraphCount", { count: paragraphs }),
       };
     }),
   ] : [];
 
-  function showSaved(message = tCommon("saved")) {
+  function showSaved(message: string) {
     if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
     setSaveNotice((current) => ({ id: (current?.id ?? 0) + 1, message }));
     saveNoticeTimerRef.current = setTimeout(() => setSaveNotice(null), 3200);
@@ -157,7 +161,11 @@ export function CookiesManager() {
   }
 
   async function savePage() {
-    if (!policy) return;
+    if (!policy || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setSaveNotice(null);
+    if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
     setError(null);
     try {
       const page = await updateCookiesPage({
@@ -184,14 +192,22 @@ export function CookiesManager() {
         header_duration_en: policy.page.header_duration_en,
         header_duration_bg: policy.page.header_duration_bg || null,
       });
-      setPolicy((current) => (current ? { ...current, page } : current));
-      showSaved();
+      setPolicy((current) => (current ? { ...current, page: reconcileSaved(current.page, policy.page, page) } : current));
+      showSaved(t("pageSaved"));
     } catch {
       setError(t("saveError"));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
   async function saveSection(section: CookieSectionAdminResponse) {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setSaveNotice(null);
+    if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
     const draft = drafts[section.slug] ?? sectionDraft(section);
     setError(null);
     try {
@@ -205,14 +221,17 @@ export function CookiesManager() {
         current
           ? {
               ...current,
-              sections: current.sections.map((candidate) => candidate.slug === updated.slug ? updated : candidate),
+              sections: current.sections.map((candidate) => candidate.slug === updated.slug ? reconcileSaved(candidate, section, updated) : candidate),
             }
           : current
       );
-      setDrafts((current) => ({ ...current, [updated.slug]: sectionDraft(updated) }));
-      showSaved();
+      setDrafts((current) => ({ ...current, [updated.slug]: reconcileSaved(current[updated.slug] ?? draft, draft, sectionDraft(updated)) }));
+      showSaved(t("sectionSaved", { title: section.title_en }));
     } catch {
       setError(t("saveError"));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
@@ -222,25 +241,25 @@ export function CookiesManager() {
     <div className="min-w-0 space-y-5">
       <header className="rounded-brand border border-admin-border/50 bg-admin-surface p-4 shadow-sm sm:p-5">
         <div className="max-w-2xl">
-          <p className="text-xs font-semibold uppercase tracking-wide text-admin-muted">Legal copy workspace</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-admin-muted">{t("workspaceLegal")}</p>
           <h1 className="mt-1 font-heading text-2xl font-semibold text-charcoal">{t("title")}</h1>
           <p className="mt-1 text-sm leading-6 text-soft-brown">{t("subtitle")}</p>
         </div>
         <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <OverviewTile label="Inventory" value={String(overview.cookies)} detail="cookie rows" />
-          <OverviewTile label="Active" value={String(overview.activeCookies)} detail="currently listed" />
-          <OverviewTile label="Sections" value={String(overview.sections)} detail="policy blocks" />
-          <OverviewTile label="Translation gaps" value={<AdminTranslationGapButton gaps={allTranslationGaps} label="Cookies translation gaps" />} detail="need review" warning={overview.translationGaps > 0} />
+          <OverviewTile label={t("workspaceInventory")} value={String(overview.cookies)} detail={t("workspaceCookieRows")} />
+          <OverviewTile label={t("workspaceActive")} value={String(overview.activeCookies)} detail={t("workspaceCurrentlyListed")} />
+          <OverviewTile label={t("workspaceSections")} value={String(overview.sections)} detail={t("workspaceBlocks")} />
+          <OverviewTile label={t("workspaceGaps")} value={<AdminTranslationGapButton gaps={allTranslationGaps.map((gap) => localizeGap(gap, t))} label={t("workspaceAllGaps")} />} detail={t("workspaceReview")} warning={overview.translationGaps > 0} />
         </div>
       </header>
 
-      {error && <p className="rounded-brand bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="rounded-brand bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {saveNotice && <SaveConfirmation key={saveNotice.id} message={saveNotice.message} />}
 
       {policy ? (
         <div className="grid min-w-0 gap-5 xl:grid-cols-[21rem_minmax(0,1fr)]">
           <AdminMobileTargetSelect
-            label="Edit target"
+            label={t("workspaceEditTarget")}
             value={selectedTarget}
             onChange={(value) => setSelectedTarget(value as Target)}
             options={mobileTargetOptions}
@@ -248,36 +267,36 @@ export function CookiesManager() {
 
           <aside className="hidden min-w-0 space-y-3 xl:sticky xl:top-24 xl:block xl:self-start">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="font-heading text-xl font-semibold text-charcoal">Edit target</h2>
-              <span className="rounded-brand bg-admin-surface px-2 py-1 text-xs font-medium text-soft-brown">{policy.sections.length + 2} total</span>
+              <h2 className="font-heading text-xl font-semibold text-charcoal">{t("workspaceEditTarget")}</h2>
+              <span className="rounded-brand bg-admin-surface px-2 py-1 text-xs font-medium text-soft-brown">{t("workspaceTotal", { count: policy.sections.length + 2 })}</span>
             </div>
             <div className="space-y-4">
               <div className="space-y-2">
-                <MenuGroupLabel>Page</MenuGroupLabel>
+                <MenuGroupLabel>{t("workspacePage")}</MenuGroupLabel>
                 <TargetCard
                   title={t("pageSection")}
                   detail={policy.page.title_en}
                   selected={selectedTarget === "page"}
-                  countLabel="SEO, hero, table headers"
+                  countLabel={t("workspacePageCount")}
                   gaps={cookiesPageTranslationGaps(policy.page, () => setSelectedTarget("page"))}
                   onSelect={() => setSelectedTarget("page")}
                 />
               </div>
 
               <div className="space-y-2">
-                <MenuGroupLabel>Inventory</MenuGroupLabel>
+                <MenuGroupLabel>{t("workspaceInventory")}</MenuGroupLabel>
                 <TargetCard
                   title={t("inventorySection")}
                   detail={t("inventoryAutoNote")}
                   selected={selectedTarget === "inventory"}
-                  countLabel={`${policy.cookies.length} row${policy.cookies.length === 1 ? "" : "s"}`}
+                  countLabel={t("workspaceRows", { count: policy.cookies.length })}
                   gaps={policy.cookies.flatMap((item) => cookieInventoryTranslationGaps(item, () => setSelectedTarget("inventory")))}
                   onSelect={() => setSelectedTarget("inventory")}
                 />
               </div>
 
               <div className="space-y-2">
-                <MenuGroupLabel>Policy sections</MenuGroupLabel>
+                <MenuGroupLabel>{t("workspaceSectionGroup")}</MenuGroupLabel>
                 {policy.sections.map((section) => {
                   const draft = drafts[section.slug] ?? sectionDraft(section);
                   const paragraphs = splitParagraphs(draft.body_en).length;
@@ -287,7 +306,7 @@ export function CookiesManager() {
                       title={section.title_en}
                       detail={section.slug}
                       selected={selectedTarget === `section:${section.slug}`}
-                      countLabel={`${paragraphs} paragraph${paragraphs === 1 ? "" : "s"}`}
+                      countLabel={t("workspaceParagraphCount", { count: paragraphs })}
                       gaps={cookieSectionTranslationGaps(section, draft, () => setSelectedTarget(`section:${section.slug}`))}
                       onSelect={() => setSelectedTarget(`section:${section.slug}`)}
                     />
@@ -299,11 +318,12 @@ export function CookiesManager() {
 
           <section className="min-w-0 overflow-hidden rounded-brand border border-admin-border/50 bg-admin-surface shadow-sm">
             {selectedTarget === "page" ? (
-              <PageEditor page={policy.page} onChange={updatePageField} onSave={savePage} />
+              <PageEditor saving={saving} page={policy.page} onChange={updatePageField} onSave={savePage} />
             ) : selectedTarget === "inventory" ? (
               <InventoryEditor cookies={policy.cookies} />
             ) : selectedSection ? (
               <SectionEditor
+                saving={saving}
                 section={selectedSection}
                 draft={drafts[selectedSection.slug] ?? sectionDraft(selectedSection)}
                 onSectionChange={(field, value) => updateSectionField(selectedSection.slug, field, value)}
@@ -318,11 +338,11 @@ export function CookiesManager() {
   );
 }
 
-function PageEditor({ page, onChange, onSave }: { page: CookiesPageAdminResponse; onChange: (field: PageField, value: string) => void; onSave: () => void }) {
+function PageEditor({ page, onChange, onSave, saving }: { saving: boolean; page: CookiesPageAdminResponse; onChange: (field: PageField, value: string) => void; onSave: () => void }) {
   const t = useTranslations("admin.cookies");
   return (
     <div>
-      <EditorHeader title={t("pageSection")} detail="SEO, hero, date, inventory labels, and table headers for the public cookie page." />
+      <EditorHeader title={t("pageSection")} detail={t("workspacePageDetails")} />
       <div className="space-y-5 p-4 sm:p-5">
         <div className="grid gap-5 lg:grid-cols-2">
           <LanguagePanel title={t("english")}>
@@ -333,7 +353,7 @@ function PageEditor({ page, onChange, onSave }: { page: CookiesPageAdminResponse
           </LanguagePanel>
         </div>
         <StickyActions>
-          <Button type="button" onClick={onSave}>{t("savePage")}</Button>
+          <Button type="button" disabled={saving} onClick={onSave}>{t("savePage")}</Button>
         </StickyActions>
       </div>
     </div>
@@ -379,7 +399,8 @@ function InventoryEditor({ cookies }: { cookies: CookieInventoryAdminResponse[] 
   );
 }
 
-function SectionEditor({ section, draft, onSectionChange, onDraftChange, onSave }: {
+function SectionEditor({ section, draft, onSectionChange, onDraftChange, onSave, saving }: {
+  saving: boolean;
   section: CookieSectionAdminResponse;
   draft: SectionDraft;
   onSectionChange: (field: SectionTextField, value: string) => void;
@@ -389,7 +410,7 @@ function SectionEditor({ section, draft, onSectionChange, onDraftChange, onSave 
   const t = useTranslations("admin.cookies");
   return (
     <div>
-      <EditorHeader title={section.title_en} detail={`${section.slug} · ${section.body_en.length} paragraph${section.body_en.length === 1 ? "" : "s"}`} />
+      <EditorHeader title={section.title_en} detail={section.slug + " · " + t("workspaceParagraphCount", { count: section.body_en.length })} />
       <div className="space-y-5 p-4 sm:p-5">
         <div className="grid gap-5 lg:grid-cols-2">
           <LanguagePanel title={t("english")}>
@@ -400,7 +421,7 @@ function SectionEditor({ section, draft, onSectionChange, onDraftChange, onSave 
           </LanguagePanel>
         </div>
         <StickyActions>
-          <Button type="button" onClick={onSave}>{t("saveSection")}</Button>
+          <Button type="button" disabled={saving} onClick={onSave}>{t("saveSection")}</Button>
         </StickyActions>
       </div>
     </div>
@@ -417,6 +438,7 @@ function EditorHeader({ title, detail }: { title: string; detail: string }) {
 }
 
 function TargetCard({ title, detail, selected, countLabel, gaps, onSelect }: { title: string; detail: string; selected: boolean; countLabel: string; gaps: AdminTranslationGap[]; onSelect: () => void }) {
+  const t = useTranslations("admin.cookies");
   return (
     <article className={cn("rounded-brand border bg-admin-surface p-3 transition-colors", selected ? "border-admin-primary shadow-md" : "border-admin-border/45 hover:border-admin-accent")}>
       <button type="button" onClick={onSelect} className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus focus-visible:ring-offset-2 focus-visible:ring-offset-admin-surface" aria-current={selected ? "true" : undefined}>
@@ -425,7 +447,7 @@ function TargetCard({ title, detail, selected, countLabel, gaps, onSelect }: { t
       </button>
       <div className="mt-3 flex flex-wrap gap-2">
         <span className="rounded-pill border border-champagne-beige bg-warm-ivory px-2 py-1 text-xs font-semibold text-soft-brown">{countLabel}</span>
-        <AdminTranslationGapButton gaps={gaps} label={`${title} translation gaps`} />
+        <AdminTranslationGapButton gaps={gaps.map((gap) => localizeGap(gap, t))} label={t("workspaceTargetGaps", { title })} />
       </div>
     </article>
   );
@@ -457,7 +479,7 @@ function StickyActions({ children }: { children: ReactNode }) {
 
 function LanguagePanel({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="space-y-4 rounded-brand border border-champagne-beige bg-warm-ivory p-4">
+    <div role="group" aria-label={title} className="space-y-4 rounded-brand border border-champagne-beige bg-warm-ivory p-4">
       <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-gold">{title}</h3>
       {children}
     </div>
@@ -468,8 +490,8 @@ function PageFields({ page, suffix, onChange }: { page: CookiesPageAdminResponse
   const t = useTranslations("admin.cookies");
   const field = (name: string) => `${name}_${suffix}` as PageField;
   const gapProps = (name: string, label: string, en: string | null | undefined, bg: string | null | undefined) => suffix === "bg"
-    ? { id: cookiesPageFieldId(name), label: <>{label}<MissingBgLabel show={isMissingTranslation(en, bg)} /></> }
-    : { label };
+    ? { id: cookiesPageFieldId(name), label: <>{label} ({t("bulgarian")})<MissingBgLabel show={isMissingTranslation(en, bg)} /></> }
+    : { label: label + " (" + t("english") + ")" };
   return (
     <div className="space-y-3">
       <TextInput {...gapProps("meta-title", t("metaTitle"), page.meta_title_en, page.meta_title_bg)} value={String(page[field("meta_title")] ?? "")} onChange={(value) => onChange(field("meta_title"), value)} />
@@ -493,8 +515,8 @@ function InventoryFields({ item, suffix }: { item: CookieInventoryAdminResponse;
   const type = suffix === "bg" ? item.type_bg || item.type_en : item.type_en;
   const duration = suffix === "bg" ? item.duration_bg || item.duration_en : item.duration_en;
   const gapProps = (name: string, label: string, en: string, bg: string | null) => suffix === "bg"
-    ? { id: cookieInventoryFieldId(item.name, name), label: <>{label}<MissingBgLabel show={isMissingTranslation(en, bg)} /></> }
-    : { label };
+    ? { id: cookieInventoryFieldId(item.name, name), label: <>{label} ({t("bulgarian")})<MissingBgLabel show={isMissingTranslation(en, bg)} /></> }
+    : { label: label + " (" + t("english") + ")" };
   return (
     <div className="space-y-3 text-sm">
       <ReadOnlyField {...gapProps("purpose", t("purpose"), item.purpose_en, item.purpose_bg)} value={purpose} />
@@ -524,8 +546,8 @@ function SectionFields({ section, draft, suffix, onSectionChange, onDraftChange 
   const titleField = `title_${suffix}` as SectionTextField;
   const bodyField = `body_${suffix}` as keyof SectionDraft;
   const gapProps = (name: string, label: string, en: string | null | undefined, bg: string | null | undefined) => suffix === "bg"
-    ? { id: cookiesSectionFieldId(section.slug, name), label: <>{label}<MissingBgLabel show={isMissingTranslation(en, bg)} /></> }
-    : { label };
+    ? { id: cookiesSectionFieldId(section.slug, name), label: <>{label} ({t("bulgarian")})<MissingBgLabel show={isMissingTranslation(en, bg)} /></> }
+    : { label: label + " (" + t("english") + ")" };
   return (
     <div className="space-y-3">
       <TextInput {...gapProps("title", t("sectionTitle"), section.title_en, section.title_bg)} value={String(section[titleField] ?? "")} onChange={(value) => onSectionChange(titleField, value)} />
@@ -629,4 +651,40 @@ function cookieInventoryFieldId(name: string, field: string) {
 
 function cookiesSectionFieldId(slug: string, name: string) {
   return `cookies-${slug}-${name}-bg`;
+}
+
+// Compare raw values before paragraph/null normalization to retain edits made during saving.
+function reconcileSaved<T extends object>(current: T, submitted: T, saved: T): T {
+  const next = { ...current };
+  for (const key of Object.keys(saved) as Array<keyof T>) {
+    if (Object.is(current[key], submitted[key])) next[key] = saved[key];
+  }
+  return next;
+}
+
+function localizeGap(gap: AdminTranslationGap, t: (key: string) => string): AdminTranslationGap {
+  const separator = gap.label.lastIndexOf(" > ");
+  const owner = gap.label.slice(0, separator);
+  const field = gap.label.slice(separator + 3);
+  const fieldKeys: Record<string, string> = {
+    "Meta title BG": "metaTitle",
+    "Meta description BG": "metaDescription",
+    "Eyebrow BG": "eyebrow",
+    "Title BG": "pageTitle",
+    "Subtitle BG": "subtitleField",
+    "Last updated BG": "lastUpdated",
+    "Inventory title BG": "inventoryTitle",
+    "Header name BG": "headerName",
+    "Header purpose BG": "headerPurpose",
+    "Header type BG": "headerType",
+    "Header duration BG": "headerDuration",
+    "Body BG": "body",
+    "Purpose BG": "purpose",
+    "Type BG": "type",
+    "Duration BG": "duration"
+  };
+  const key = fieldKeys[field ?? ""];
+  if (!key) return gap;
+  const fieldKey = field === "Title BG" && owner !== "Page" ? "sectionTitle" : key;
+  return { ...gap, label: (owner === "Page" ? t("workspacePage") : owner) + " > " + t(fieldKey) + " (" + t("bulgarian") + ")" };
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "@/lib/utils";
+import { useTranslations } from "next-intl";
 
 type SaveConfirmationProps = {
   message: string;
@@ -13,8 +14,9 @@ export function SaveConfirmation({
   message,
   className,
   onDismiss,
-  dismissLabel = "Dismiss",
+  dismissLabel,
 }: SaveConfirmationProps) {
+  const t = useTranslations("admin.contentShared");
   return (
     <div className="fixed bottom-5 left-4 right-4 z-[80] sm:left-auto sm:right-6 sm:w-[360px]">
       <div
@@ -43,14 +45,14 @@ export function SaveConfirmation({
             />
           </svg>
         </span>
-        <span className="truncate">{message}</span>
+        <span className="min-w-0 break-words">{message}</span>
       </span>
       {onDismiss ? (
         <button
           type="button"
           onClick={onDismiss}
           className="rounded-brand px-2 py-1 text-xs font-semibold text-green-700 hover:bg-green-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700"
-          aria-label={dismissLabel}
+          aria-label={dismissLabel ?? t("dismiss")}
         >
           <svg
             aria-hidden="true"

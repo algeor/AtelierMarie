@@ -1,7 +1,7 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithIntl } from "../../test-utils";
-import type { FaqAdminResponse, FaqItemAdminResponse } from "@/lib/types";
+import type { FaqAdminResponse, FaqItemAdminResponse, FaqSectionAdminResponse } from "@/lib/types";
 
 vi.mock("@/lib/api", () => ({
   getAdminFaq: vi.fn(),
@@ -12,7 +12,7 @@ vi.mock("@/lib/api", () => ({
   updateFaqSection: vi.fn(),
 }));
 
-import { getAdminFaq, updateFaqItem } from "@/lib/api";
+import { getAdminFaq, updateFaqItem, updateFaqSection, reorderFaqItems } from "@/lib/api";
 import { FaqManager } from "@/components/admin/FaqManager";
 
 const ITEM: FaqItemAdminResponse = {
@@ -111,4 +111,75 @@ describe("FaqManager", () => {
       );
     });
   });
+  async function openQuestion() {
+    renderWithIntl(<FaqManager />); await screen.findByText("Old EN question");
+    fireEvent.click(within(screen.getByText("Old EN question").closest("article")!).getByRole("button", { name: "Edit" }));
+  }
+
+  it("preserves question text when hiding and limits the mutation to visibility", async () => {
+    await openQuestion(); fireEvent.change(screen.getByLabelText("Question (EN)"), { target: { value: "Unsaved FAQ question" } });
+    mockedUpdateFaqItem.mockResolvedValueOnce({ ...ITEM, is_published: false });
+    fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Item hidden.");
+    expect(screen.getByLabelText("Question (EN)")).toHaveValue("Unsaved FAQ question");
+    expect(mockedUpdateFaqItem).toHaveBeenCalledWith(10, { is_published: false });
+  });
+
+  it("preserves newer input and blocks concurrent save actions", async () => {
+    await openQuestion(); let resolve!: (item: FaqItemAdminResponse) => void;
+    mockedUpdateFaqItem.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    fireEvent.change(screen.getByLabelText("Question (EN)"), { target: { value: "Submitted question" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    expect(screen.getByRole("button", { name: "Hide" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Question (EN)"), { target: { value: "Newer question" } });
+    await act(async () => resolve({ ...ITEM, question_en: "Submitted question" }));
+    expect(screen.getByLabelText("Question (EN)")).toHaveValue("Newer question");
+    expect(mockedUpdateFaqItem).toHaveBeenCalledTimes(1);
+    expect(mockedUpdateFaqItem.mock.calls[0]![1]).not.toHaveProperty("is_published");
+    expect(mockedUpdateFaqItem.mock.calls[0]![1]).not.toHaveProperty("sort_order");
+  });
+
+  it("preserves drafts across item reorder", async () => {
+    mockedGetAdminFaq.mockResolvedValueOnce({ sections: [{ ...FAQ.sections[0]!, items: [ITEM, { ...ITEM, id: 11, question_en: "Second question", sort_order: 1 }] }] });
+    vi.mocked(reorderFaqItems).mockResolvedValueOnce({ sections: [{ ...FAQ.sections[0]!, items: [{ ...ITEM, sort_order: 1 }, { ...ITEM, id: 11, question_en: "Second question", sort_order: 0 }] }] });
+    await openQuestion(); fireEvent.change(screen.getByLabelText("Question (EN)"), { target: { value: "Keep through reorder" } });
+    const card = screen.getByLabelText("Question (EN)").closest("article")!;
+    fireEvent.click(within(card).getByRole("button", { name: "Move down" }));
+    await screen.findByRole("status"); expect(screen.getByLabelText("Question (EN)")).toHaveValue("Keep through reorder");
+  });
+
+  it("waits for all reorder requests and reports partial failure without discarding settings", async () => {
+    const second: FaqSectionAdminResponse = { ...FAQ.sections[0]!, slug: "shipping", title_en: "Shipping", sort_order: 1, items: [] };
+    mockedGetAdminFaq.mockResolvedValueOnce({ sections: [...FAQ.sections, second] });
+    let resolve!: (section: typeof second) => void;
+    vi.mocked(updateFaqSection).mockImplementation((slug, data) => slug === "shipping" ? Promise.reject(new Error("failure")) : new Promise(done => { resolve = done; }));
+    renderWithIntl(<FaqManager />); await screen.findByText("Old EN question");
+    fireEvent.click(screen.getByRole("tab", { name: "Section settings" }));
+    fireEvent.change(screen.getByLabelText("Title (EN)"), { target: { value: "Unsaved section title" } });
+    const navCard = screen.getByRole("heading", { name: "Unsaved section title", level: 3 }).closest("article")!;
+    fireEvent.click(within(navCard).getByRole("button", { name: "Move down" }));
+    expect(screen.getByRole("button", { name: "Save section" })).toBeDisabled();
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByRole("button", { name: "Save section" })).toBeDisabled();
+    await act(async () => resolve({ ...FAQ.sections[0]!, sort_order: 1 }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Some order changes failed");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Title (EN)")).toHaveValue("Unsaved section title");
+  });
+
+  it("clears a previous success on save failure and retains the draft", async () => {
+    await openQuestion(); fireEvent.click(screen.getByRole("button", { name: "Save item" })); await screen.findByRole("status");
+    fireEvent.change(screen.getByLabelText("Question (EN)"), { target: { value: "Retry me" } });
+    mockedUpdateFaqItem.mockRejectedValueOnce(new Error("failure")); fireEvent.click(screen.getByRole("button", { name: "Save item" }));
+    await screen.findByRole("alert"); expect(screen.queryByRole("status")).not.toBeInTheDocument(); expect(screen.getByLabelText("Question (EN)")).toHaveValue("Retry me");
+  });
+
+  it("supports arrow activation and Bulgarian workspace labels", async () => {
+    renderWithIntl(<FaqManager />, { locale: "bg" }); await screen.findByText("Old EN question");
+    const questions = screen.getByRole("tab", { name: "Въпроси" }); questions.focus(); fireEvent.keyDown(questions, { key: "ArrowRight" });
+    const settings = screen.getByRole("tab", { name: "Настройки на секцията" }); expect(settings).toHaveFocus(); expect(settings).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", settings.id);
+    expect(screen.queryByText("Question workspace")).not.toBeInTheDocument();
+  });
+
 });

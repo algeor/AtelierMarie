@@ -80,10 +80,10 @@ describe("TermsManager", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Returns/ }));
 
-    fireEvent.change(screen.getAllByLabelText("Body")[0]!, {
+    fireEvent.change(screen.getByRole("textbox", { name: "Body (English)" }), {
       target: { value: "First paragraph\n\nSecond paragraph" },
     });
-    fireEvent.change(screen.getAllByLabelText("Form lines")[0]!, {
+    fireEvent.change(screen.getByRole("textbox", { name: "Form lines (English)" }), {
       target: { value: "Line A\nLine B" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save section" }));

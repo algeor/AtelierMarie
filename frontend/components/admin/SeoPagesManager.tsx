@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { Link } from "@/i18n/navigation";
 import { SaveConfirmation } from "@/components/admin/SaveConfirmation";
@@ -40,6 +41,7 @@ function splitLines(value: string): string[] {
 }
 
 export function SeoPagesManager() {
+  const t = useTranslations("admin.contentSeo");
   const searchParams = useSearchParams();
   const [data, setData] = useState<SeoLandingAdminResponse | null>(null);
   const [selectedSlug, setSelectedSlug] = useState("handmade-candles");
@@ -47,6 +49,8 @@ export function SeoPagesManager() {
   const [error, setError] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [saveNotice, setSaveNotice] = useState<{ id: number; message: string } | null>(null);
+  const savingRef = useRef(false);
+  const appliedPageRef = useRef<string | null>(null);
   const saveNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   async function refresh() {
@@ -63,12 +67,14 @@ export function SeoPagesManager() {
   }
 
   useEffect(() => {
-    refresh().catch((err) => {
-      setError(err instanceof Error ? err.message : "Could not load SEO pages.");
+    refresh().catch(() => {
+      setError(t("loadError"));
     });
     return () => {
       if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
     };
+    // Initialize once; saving reconciles responses with the current drafts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const page = useMemo(
@@ -82,14 +88,16 @@ export function SeoPagesManager() {
 
   useEffect(() => {
     const requestedPage = searchParams?.get("page");
-    if (requestedPage && data?.pages.some((item) => item.slug === requestedPage)) {
+    if (!requestedPage) appliedPageRef.current = null;
+    if (requestedPage && appliedPageRef.current !== requestedPage && data?.pages.some((item) => item.slug === requestedPage)) {
+      appliedPageRef.current = requestedPage;
       setSelectedSlug(requestedPage);
     }
   }, [data, searchParams]);
 
-  function showSaved() {
+  function showSaved(message: string) {
     if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
-    setSaveNotice((current) => ({ id: (current?.id ?? 0) + 1, message: "Saved." }));
+    setSaveNotice((current) => ({ id: (current?.id ?? 0) + 1, message }));
     saveNoticeTimerRef.current = setTimeout(() => setSaveNotice(null), 3200);
   }
 
@@ -127,7 +135,10 @@ export function SeoPagesManager() {
   }
 
   async function savePage() {
-    if (!page) return;
+    if (!page || savingRef.current) return;
+    savingRef.current = true;
+    setSaveNotice(null);
+    if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
     setBusyKey("page");
     setError(null);
     try {
@@ -164,21 +175,26 @@ export function SeoPagesManager() {
           ? {
               ...current,
               pages: current.pages.map((item) =>
-                item.slug === updated.slug ? { ...updated, faq: item.faq } : item,
+                item.slug === updated.slug ? { ...reconcileSaved(item, page, updated), faq: item.faq } : item,
               ),
             }
           : current,
       );
-      showSaved();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save SEO page.");
+      setBenefitDrafts((current) => ({ ...current, [page.slug]: reconcileSaved(current[page.slug] ?? drafts, drafts, { en: joinLines(updated.benefits_en), bg: joinLines(updated.benefits_bg) }) }));
+      showSaved(t("pageSaved"));
+    } catch {
+      setError(t("saveError"));
     } finally {
+      savingRef.current = false;
       setBusyKey(null);
     }
   }
 
   async function saveFaq(item: SeoLandingFaqAdminResponse) {
-    if (!page) return;
+    if (!page || savingRef.current) return;
+    savingRef.current = true;
+    setSaveNotice(null);
+    if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
     setBusyKey(`faq-${item.id}`);
     setError(null);
     try {
@@ -197,23 +213,24 @@ export function SeoPagesManager() {
                 candidate.slug === page.slug
                   ? {
                       ...candidate,
-                      faq: candidate.faq.map((faq) => (faq.id === updated.id ? updated : faq)),
+                      faq: candidate.faq.map((faq) => (faq.id === updated.id ? reconcileSaved(faq, item, updated) : faq)),
                     }
                   : candidate,
               ),
             }
           : current,
       );
-      showSaved();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save FAQ item.");
+      showSaved(t("questionSaved", { number: item.sort_order + 1 }));
+    } catch {
+      setError(t("saveError"));
     } finally {
+      savingRef.current = false;
       setBusyKey(null);
     }
   }
 
   if (!page) {
-    return <div className="rounded-brand border border-admin-border bg-admin-surface p-4 text-sm text-admin-muted">Loading SEO pages...</div>;
+    return <div className="rounded-brand border border-admin-border bg-admin-surface p-4 text-sm text-admin-muted">{error ? <p role="alert">{error}</p> : t("loading")}</div>;
   }
 
   return (
@@ -221,89 +238,101 @@ export function SeoPagesManager() {
       <header className="rounded-brand border border-admin-border/50 bg-admin-surface p-4 shadow-sm sm:p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-admin-muted">SEO landing pages</p>
-            <h1 className="mt-1 font-heading text-2xl font-semibold text-charcoal">Handmade candles</h1>
+            <p className="text-xs font-semibold uppercase tracking-wide text-admin-muted">{t("workspace")}</p>
+            <h1 className="mt-1 font-heading text-2xl font-semibold text-charcoal">{t("heading")}</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-soft-brown">
-              Edit the dedicated Google landing page copy, metadata, benefit bullets, and FAQ content.
+              {t("description")}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Link href={page.path_en} className="inline-flex min-h-10 items-center justify-center rounded-brand border border-champagne-beige bg-warm-ivory px-3 text-sm font-medium text-charcoal hover:bg-champagne-beige/40">
-              View EN
+              {t("viewEn")}
             </Link>
             <Link href={page.path_bg} className="inline-flex min-h-10 items-center justify-center rounded-brand border border-champagne-beige bg-warm-ivory px-3 text-sm font-medium text-charcoal hover:bg-champagne-beige/40">
-              View BG
+              {t("viewBg")}
             </Link>
           </div>
         </div>
       </header>
 
-      {error ? <div className="rounded-brand border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div> : null}
+      {error ? <div role="alert" className="rounded-brand border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div> : null}
       {saveNotice ? <SaveConfirmation key={saveNotice.id} message={saveNotice.message} /> : null}
 
       <section className="rounded-brand border border-admin-border/50 bg-admin-surface p-4 shadow-sm sm:p-5">
         <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="font-heading text-xl text-charcoal">Page copy</h2>
+          <h2 className="font-heading text-xl text-charcoal">{t("pageCopy")}</h2>
           <label className="flex items-center gap-2 text-sm text-soft-brown">
             <input
               type="checkbox"
               checked={page.is_published}
               onChange={(event) => updatePageDraft("is_published", event.target.checked)}
             />
-            Published
+            {t("published")}
           </label>
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
-          <TextField label="Meta title EN" value={page.meta_title_en} onChange={(value) => updatePageDraft("meta_title_en", value)} />
-          <TextField label="Meta title BG" value={page.meta_title_bg ?? ""} onChange={(value) => updatePageDraft("meta_title_bg", value)} />
-          <TextArea label="Meta description EN" value={page.meta_description_en} onChange={(value) => updatePageDraft("meta_description_en", value)} />
-          <TextArea label="Meta description BG" value={page.meta_description_bg ?? ""} onChange={(value) => updatePageDraft("meta_description_bg", value)} />
-          <TextField label="Eyebrow EN" value={page.eyebrow_en} onChange={(value) => updatePageDraft("eyebrow_en", value)} />
-          <TextField label="Eyebrow BG" value={page.eyebrow_bg ?? ""} onChange={(value) => updatePageDraft("eyebrow_bg", value)} />
-          <TextField label="H1 EN" value={page.title_en} onChange={(value) => updatePageDraft("title_en", value)} />
-          <TextField label="H1 BG" value={page.title_bg ?? ""} onChange={(value) => updatePageDraft("title_bg", value)} />
-          <TextArea label="Intro EN" value={page.intro_en} onChange={(value) => updatePageDraft("intro_en", value)} />
-          <TextArea label="Intro BG" value={page.intro_bg ?? ""} onChange={(value) => updatePageDraft("intro_bg", value)} />
-          <TextArea label="Custom note EN" value={page.note_en} onChange={(value) => updatePageDraft("note_en", value)} />
-          <TextArea label="Custom note BG" value={page.note_bg ?? ""} onChange={(value) => updatePageDraft("note_bg", value)} />
-          <TextField label="Product section title EN" value={page.section_title_en} onChange={(value) => updatePageDraft("section_title_en", value)} />
-          <TextField label="Product section title BG" value={page.section_title_bg ?? ""} onChange={(value) => updatePageDraft("section_title_bg", value)} />
-          <TextArea label="Empty state EN" value={page.empty_text_en} onChange={(value) => updatePageDraft("empty_text_en", value)} />
-          <TextArea label="Empty state BG" value={page.empty_text_bg ?? ""} onChange={(value) => updatePageDraft("empty_text_bg", value)} />
-          <TextField label="Button label EN" value={page.shop_all_label_en} onChange={(value) => updatePageDraft("shop_all_label_en", value)} />
-          <TextField label="Button label BG" value={page.shop_all_label_bg ?? ""} onChange={(value) => updatePageDraft("shop_all_label_bg", value)} />
-          <TextField label="Benefits title EN" value={page.benefits_title_en} onChange={(value) => updatePageDraft("benefits_title_en", value)} />
-          <TextField label="Benefits title BG" value={page.benefits_title_bg ?? ""} onChange={(value) => updatePageDraft("benefits_title_bg", value)} />
-          <TextField label="FAQ title EN" value={page.faq_title_en} onChange={(value) => updatePageDraft("faq_title_en", value)} />
-          <TextField label="FAQ title BG" value={page.faq_title_bg ?? ""} onChange={(value) => updatePageDraft("faq_title_bg", value)} />
-          <TextArea label="Benefits EN, one per line" value={benefitDrafts[page.slug]?.en ?? ""} onChange={(value) => setBenefitDrafts((current) => ({ ...current, [page.slug]: { ...(current[page.slug] ?? { en: "", bg: "" }), en: value } }))} />
-          <TextArea label="Benefits BG, one per line" value={benefitDrafts[page.slug]?.bg ?? ""} onChange={(value) => setBenefitDrafts((current) => ({ ...current, [page.slug]: { ...(current[page.slug] ?? { en: "", bg: "" }), bg: value } }))} />
+          <div role="group" aria-label={t("english")} className="space-y-4">
+            <h3 className="font-semibold text-charcoal">{t("english")}</h3>
+            <TextField label={t("metaTitleEN")} value={page.meta_title_en} onChange={(value) => updatePageDraft("meta_title_en", value)} />
+            <TextArea label={t("metaDescriptionEN")} value={page.meta_description_en} onChange={(value) => updatePageDraft("meta_description_en", value)} />
+            <TextField label={t("eyebrowEN")} value={page.eyebrow_en} onChange={(value) => updatePageDraft("eyebrow_en", value)} />
+            <TextField label={t("headingEN")} value={page.title_en} onChange={(value) => updatePageDraft("title_en", value)} />
+            <TextArea label={t("introEN")} value={page.intro_en} onChange={(value) => updatePageDraft("intro_en", value)} />
+            <TextArea label={t("noteEN")} value={page.note_en} onChange={(value) => updatePageDraft("note_en", value)} />
+            <TextField label={t("productSectionTitleEN")} value={page.section_title_en} onChange={(value) => updatePageDraft("section_title_en", value)} />
+            <TextArea label={t("emptyStateEN")} value={page.empty_text_en} onChange={(value) => updatePageDraft("empty_text_en", value)} />
+            <TextField label={t("buttonLabelEN")} value={page.shop_all_label_en} onChange={(value) => updatePageDraft("shop_all_label_en", value)} />
+            <TextField label={t("benefitsTitleEN")} value={page.benefits_title_en} onChange={(value) => updatePageDraft("benefits_title_en", value)} />
+            <TextField label={t("faqTitleEN")} value={page.faq_title_en} onChange={(value) => updatePageDraft("faq_title_en", value)} />
+            <TextArea label={t("benefitsEN")} value={benefitDrafts[page.slug]?.en ?? ""} onChange={(value) => setBenefitDrafts((current) => ({ ...current, [page.slug]: { ...(current[page.slug] ?? { en: "", bg: "" }), en: value } }))} />
+          </div>
+          <div role="group" aria-label={t("bulgarian")} className="space-y-4">
+            <h3 className="font-semibold text-charcoal">{t("bulgarian")}</h3>
+            <TextField label={t("metaTitleBG")} value={page.meta_title_bg ?? ""} onChange={(value) => updatePageDraft("meta_title_bg", value)} />
+            <TextArea label={t("metaDescriptionBG")} value={page.meta_description_bg ?? ""} onChange={(value) => updatePageDraft("meta_description_bg", value)} />
+            <TextField label={t("eyebrowBG")} value={page.eyebrow_bg ?? ""} onChange={(value) => updatePageDraft("eyebrow_bg", value)} />
+            <TextField label={t("headingBG")} value={page.title_bg ?? ""} onChange={(value) => updatePageDraft("title_bg", value)} />
+            <TextArea label={t("introBG")} value={page.intro_bg ?? ""} onChange={(value) => updatePageDraft("intro_bg", value)} />
+            <TextArea label={t("noteBG")} value={page.note_bg ?? ""} onChange={(value) => updatePageDraft("note_bg", value)} />
+            <TextField label={t("productSectionTitleBG")} value={page.section_title_bg ?? ""} onChange={(value) => updatePageDraft("section_title_bg", value)} />
+            <TextArea label={t("emptyStateBG")} value={page.empty_text_bg ?? ""} onChange={(value) => updatePageDraft("empty_text_bg", value)} />
+            <TextField label={t("buttonLabelBG")} value={page.shop_all_label_bg ?? ""} onChange={(value) => updatePageDraft("shop_all_label_bg", value)} />
+            <TextField label={t("benefitsTitleBG")} value={page.benefits_title_bg ?? ""} onChange={(value) => updatePageDraft("benefits_title_bg", value)} />
+            <TextField label={t("faqTitleBG")} value={page.faq_title_bg ?? ""} onChange={(value) => updatePageDraft("faq_title_bg", value)} />
+            <TextArea label={t("benefitsBG")} value={benefitDrafts[page.slug]?.bg ?? ""} onChange={(value) => setBenefitDrafts((current) => ({ ...current, [page.slug]: { ...(current[page.slug] ?? { en: "", bg: "" }), bg: value } }))} />
+          </div>
         </div>
         <div className="mt-5 flex justify-end">
-          <Button onClick={savePage} disabled={busyKey === "page"}>{busyKey === "page" ? "Saving..." : "Save page"}</Button>
+          <Button onClick={savePage} disabled={busyKey !== null}>{busyKey === "page" ? t("saving") : t("savePage")}</Button>
         </div>
       </section>
 
       <section className="rounded-brand border border-admin-border/50 bg-admin-surface p-4 shadow-sm sm:p-5">
-        <h2 className="font-heading text-xl text-charcoal">FAQ</h2>
+        <h2 className="font-heading text-xl text-charcoal">{t("faq")}</h2>
         <div className="mt-4 space-y-4">
           {page.faq.map((item) => (
             <div key={item.id} className="rounded-brand border border-champagne-beige bg-warm-ivory p-4">
               <div className="mb-3 flex items-center justify-between gap-3">
-                <p className="text-sm font-semibold text-charcoal">Question {item.sort_order + 1}</p>
+                <p className="text-sm font-semibold text-charcoal">{t("questionNumber", { number: item.sort_order + 1 })}</p>
                 <label className="flex items-center gap-2 text-sm text-soft-brown">
                   <input type="checkbox" checked={item.is_published} onChange={(event) => updateFaqDraft(item.id, "is_published", event.target.checked)} />
-                  Published
+                  {t("published")}
                 </label>
               </div>
               <div className="grid gap-4 lg:grid-cols-2">
-                <TextField label="Question EN" value={item.question_en} onChange={(value) => updateFaqDraft(item.id, "question_en", value)} />
-                <TextField label="Question BG" value={item.question_bg ?? ""} onChange={(value) => updateFaqDraft(item.id, "question_bg", value)} />
-                <TextArea label="Answer EN" value={item.answer_en} onChange={(value) => updateFaqDraft(item.id, "answer_en", value)} />
-                <TextArea label="Answer BG" value={item.answer_bg ?? ""} onChange={(value) => updateFaqDraft(item.id, "answer_bg", value)} />
+                <div role="group" aria-label={t("english")} className="space-y-4">
+                  <h3 className="font-semibold text-charcoal">{t("english")}</h3>
+                  <TextField label={t("questionEN")} value={item.question_en} onChange={(value) => updateFaqDraft(item.id, "question_en", value)} />
+                  <TextArea label={t("answerEN")} value={item.answer_en} onChange={(value) => updateFaqDraft(item.id, "answer_en", value)} />
+                </div>
+                <div role="group" aria-label={t("bulgarian")} className="space-y-4">
+                  <h3 className="font-semibold text-charcoal">{t("bulgarian")}</h3>
+                  <TextField label={t("questionBG")} value={item.question_bg ?? ""} onChange={(value) => updateFaqDraft(item.id, "question_bg", value)} />
+                  <TextArea label={t("answerBG")} value={item.answer_bg ?? ""} onChange={(value) => updateFaqDraft(item.id, "answer_bg", value)} />
+                </div>
               </div>
               <div className="mt-4 flex justify-end">
-                <Button onClick={() => saveFaq(item)} disabled={busyKey === `faq-${item.id}`}>{busyKey === `faq-${item.id}` ? "Saving..." : "Save question"}</Button>
+                <Button onClick={() => saveFaq(item)} disabled={busyKey !== null}>{busyKey === `faq-${item.id}` ? t("saving") : t("saveQuestion")}</Button>
               </div>
             </div>
           ))}
@@ -329,4 +358,13 @@ function TextArea({ label, value, onChange }: { label: string; value: string; on
       <textarea value={value} onChange={(event) => onChange(event.target.value)} rows={4} className="mt-1 w-full rounded-brand border border-champagne-beige bg-warm-ivory px-3 py-2 text-sm leading-6 text-charcoal focus:border-soft-brown focus:outline-none focus:ring-1 focus:ring-soft-brown" />
     </label>
   );
+}
+
+// Compare raw values before paragraph/null normalization to retain edits made during saving.
+function reconcileSaved<T extends object>(current: T, submitted: T, saved: T): T {
+  const next = { ...current };
+  for (const key of Object.keys(saved) as Array<keyof T>) {
+    if (Object.is(current[key], submitted[key])) next[key] = saved[key];
+  }
+  return next;
 }

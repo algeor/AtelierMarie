@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import Cropper, { type Area } from "react-easy-crop";
+import "react-easy-crop/react-easy-crop.css";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/Button";
 import { getCroppedImg } from "@/lib/cropImage";
@@ -15,6 +16,8 @@ interface ImageCropEditorProps {
   title?: string;
   /** Optional dialog hint for non-product upload flows. */
   hint?: string;
+  /** File control to restore after the native chooser closes and cropping ends. */
+  returnFocusRef?: RefObject<HTMLElement>;
   /** Called with the framed JPEG File when the admin confirms. */
   onConfirm: (file: File) => void;
   /** Called when the admin discards this file. */
@@ -35,6 +38,7 @@ export function ImageCropEditor({
   aspect = PRODUCT_CARD_ASPECT,
   title,
   hint,
+  returnFocusRef,
   onConfirm,
   onCancel,
 }: ImageCropEditorProps) {
@@ -47,8 +51,21 @@ export function ImageCropEditor({
   const [rotation, setRotation] = useState(0);
   const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  const confirmRef = useRef<HTMLButtonElement>(null);
+  const previousActiveRef = useRef<HTMLElement | null>(
+    typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null,
+  );
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const pendingRef = useRef(false);
+  const operationRef = useRef(0);
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
+
+  function cancel() {
+    operationRef.current += 1;
+    onCancelRef.current();
+  }
 
   // Object URL for the selected file; revoked on unmount / file change.
   useEffect(() => {
@@ -59,20 +76,37 @@ export function ImageCropEditor({
     setZoom(1);
     setRotation(0);
     setCroppedAreaPixels(null);
-    return () => URL.revokeObjectURL(url);
+    setError(null);
+    setIsSaving(false);
+    pendingRef.current = false;
+    operationRef.current += 1;
+    cancelRef.current?.focus();
+    return () => {
+      operationRef.current += 1;
+      URL.revokeObjectURL(url);
+    };
   }, [file]);
 
   // Focus management + Escape to cancel + scroll lock while open.
   useEffect(() => {
-    const previousActive =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    confirmRef.current?.focus();
+    const previousActive = previousActiveRef.current;
+    const returnFocusTarget = returnFocusRef?.current ?? previousActive;
+    const previousOverflow = document.body.style.overflow;
+    cancelRef.current?.focus();
     document.body.style.overflow = "hidden";
+
+    // Native file choosers can restore focus to their input after the dialog mounts.
+    function handleFocusIn(event: FocusEvent) {
+      if (event.target instanceof Node && !dialogRef.current?.contains(event.target)) {
+        cancelRef.current?.focus();
+      }
+    }
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.stopPropagation();
-        onCancel();
+        event.preventDefault();
+        cancel();
         return;
       }
       if (event.key !== "Tab") return;
@@ -100,12 +134,14 @@ export function ImageCropEditor({
     }
 
     document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("focusin", handleFocusIn);
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = "";
-      previousActive?.focus();
+      document.removeEventListener("focusin", handleFocusIn);
+      document.body.style.overflow = previousOverflow;
+      returnFocusTarget?.focus();
     };
-    // onCancel is stable enough for this dialog's lifetime.
+    // The listener reads the latest cancellation callback through its ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -114,8 +150,11 @@ export function ImageCropEditor({
   }, []);
 
   async function handleConfirm() {
-    if (!croppedAreaPixels || !imageSrc) return;
+    if (!croppedAreaPixels || !imageSrc || pendingRef.current) return;
+    pendingRef.current = true;
+    const operation = operationRef.current;
     setIsSaving(true);
+    setError(null);
     try {
       const baseName = file.name.replace(/\.[^./\\]+$/, "");
       const framed = await getCroppedImg(
@@ -124,9 +163,14 @@ export function ImageCropEditor({
         rotation,
         `${baseName || "product-image"}.jpg`
       );
-      onConfirm(framed);
+      if (operation === operationRef.current) onConfirm(framed);
+    } catch {
+      if (operation === operationRef.current) setError(t("cropError"));
     } finally {
-      setIsSaving(false);
+      if (operation === operationRef.current) {
+        pendingRef.current = false;
+        setIsSaving(false);
+      }
     }
   }
 
@@ -137,12 +181,12 @@ export function ImageCropEditor({
       aria-label={dialogTitle}
       className="fixed inset-0 z-50 flex items-center justify-center bg-charcoal/80 p-4"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onCancel();
+        if (event.target === event.currentTarget) cancel();
       }}
     >
       <div
         ref={dialogRef}
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col gap-4 rounded-brand bg-warm-ivory p-5 shadow-soft"
+        className="flex max-h-[90vh] w-full max-w-2xl flex-col gap-4 overflow-y-auto rounded-brand bg-warm-ivory p-5 shadow-soft"
       >
         <div>
           <h2 className="font-heading text-lg text-charcoal">{dialogTitle}</h2>
@@ -152,6 +196,7 @@ export function ImageCropEditor({
         <div className="relative h-[55vh] w-full overflow-hidden rounded-brand bg-charcoal">
           {imageSrc && (
             <Cropper
+              disableAutomaticStylesInjection
               image={imageSrc}
               crop={crop}
               zoom={zoom}
@@ -197,13 +242,13 @@ export function ImageCropEditor({
           </label>
         </div>
 
+        {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
         <div className="flex justify-end gap-3">
-          <Button type="button" variant="secondary" onClick={onCancel} disabled={isSaving}>
+          <Button type="button" ref={cancelRef} variant="secondary" onClick={cancel}>
             {t("cropCancel")}
           </Button>
           <Button
             type="button"
-            ref={confirmRef}
             onClick={handleConfirm}
             disabled={isSaving || !croppedAreaPixels}
           >

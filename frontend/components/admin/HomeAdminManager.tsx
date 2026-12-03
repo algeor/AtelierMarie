@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
+import { AdminEditorTabs, AdminEditorPanel } from "@/components/admin/AdminEditorTabs";
 import { useSearchParams } from "next/navigation";
 import { AdminTranslationGapButton, MissingBgLabel, isMissingTranslation, type AdminTranslationGap } from "@/components/admin/AdminTranslationGaps";
 import { SaveConfirmation } from "@/components/admin/SaveConfirmation";
@@ -37,17 +39,7 @@ const EMPTY_ITEM: CreateHomeItemRequest = {
 
 const ITEM_SECTION_TYPES = new Set<HomeSectionAdmin["type"]>(["cards", "timeline", "collections", "category_links"]);
 
-const SECTION_TYPE_LABELS: Record<HomeSectionAdmin["type"], string> = {
-  hero: "Hero",
-  featured_products: "Featured products",
-  text_image: "Story with image",
-  text_band: "Text band",
-  cards: "Cards",
-  timeline: "Timeline",
-  collections: "Collections",
-  category_links: "Dynamic categories",
-  cta_band: "CTA band",
-};
+
 
 function supportsSectionItems(section: HomeSectionAdmin) {
   return section.items.length > 0 || ITEM_SECTION_TYPES.has(section.type);
@@ -64,11 +56,13 @@ function homeItemPatch(item: HomeItemAdmin): CreateHomeItemRequest {
     text_en: item.text_en,
     text_bg: item.text_bg,
     link_href: item.link_href,
-    is_published: item.is_published,
   };
 }
 
 export function HomeAdminManager() {
+  const tx = useTranslations("admin.contentHome");
+  const mutationRef = useRef(false);
+  const appliedQueryRef = useRef<string | null>(null);
   const searchParams = useSearchParams();
   const [sections, setSections] = useState<HomeSectionAdmin[]>([]);
   const [drafts, setDrafts] = useState<HomeSectionAdmin[]>([]);
@@ -89,14 +83,16 @@ export function HomeAdminManager() {
   }
 
   useEffect(() => {
-    refresh().catch((err) => {
-      const detail = err instanceof Error ? err.message : "Unknown error";
-      setError(`Could not load homepage content: ${detail}`);
-    });
+    refresh().catch(() => setError(tx("loadError")));
+    // Initialize once; mutation responses update saved fields without resetting drafts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (sections.length === 0) return;
+    const query = searchParams?.toString() ?? "";
+    if (appliedQueryRef.current === query) return;
+    appliedQueryRef.current = query;
     const requestedSlug = searchParams?.get("section") ?? null;
     const requestedPart = searchParams?.get("part") ?? null;
     const requestedSection = requestedSlug ? sections.find((section) => section.slug === requestedSlug) : null;
@@ -130,9 +126,9 @@ export function HomeAdminManager() {
       setEditingItemId(itemId);
       setAddingItemForSlug(null);
     },
-  }));
+  }, tx));
 
-  function showSaved(message = "Saved.") {
+  function showSaved(message: string) {
     if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
     setSaveNotice((current) => ({ id: (current?.id ?? 0) + 1, message }));
     saveNoticeTimerRef.current = setTimeout(() => setSaveNotice(null), 3200);
@@ -174,16 +170,49 @@ export function HomeAdminManager() {
     }));
   }
 
-  async function run(key: string, action: () => Promise<unknown>) {
+  function reconcileSection(updated: HomeSectionAdmin, fields: (keyof HomeSectionAdmin)[], submitted?: HomeSectionAdmin) {
+    const merge = (section: HomeSectionAdmin, preserveDraft: boolean) => {
+      if (section.slug !== updated.slug) return section;
+      const patch = Object.fromEntries(fields.filter((field) => !preserveDraft || !submitted || section[field] === submitted[field]).map((field) => [field, updated[field]]));
+      return { ...section, ...patch };
+    };
+    setSections((current) => current.map((section) => merge(section, false)));
+    setDrafts((current) => current.map((section) => merge(section, true)));
+  }
+
+  function reconcileItem(slug: string, updated: HomeItemAdmin, fields: (keyof HomeItemAdmin)[], submitted?: HomeItemAdmin) {
+    const merge = (current: HomeSectionAdmin[], preserveDraft: boolean) => current.map((section) => section.slug !== slug ? section : {
+      ...section,
+      items: section.items.map((item) => item.id !== updated.id ? item : { ...item,
+        ...Object.fromEntries(fields.filter((field) => !preserveDraft || !submitted || item[field] === submitted[field]).map((field) => [field, updated[field]])),
+      }),
+    });
+    setSections((current) => merge(current, false));
+    setDrafts((current) => merge(current, true));
+  }
+
+  function removeItem(slug: string, id: number) {
+    const remove = (current: HomeSectionAdmin[]) => current.map((section) => section.slug !== slug ? section : { ...section, items: section.items.filter((item) => item.id !== id) });
+    setSections(remove);
+    setDrafts(remove);
+    setEditingItemId((current) => current === id ? null : current);
+  }
+
+  async function run<T>(key: string, action: () => Promise<T>, reconcile: (result: T) => void, message: string) {
+    if (mutationRef.current) return;
+    mutationRef.current = true;
     setBusyKey(key);
     setError(null);
+    setSaveNotice(null);
+    if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
     try {
-      await action();
-      await refresh();
-      showSaved();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save homepage content.");
+      const result = await action();
+      reconcile(result);
+      showSaved(message);
+    } catch {
+      setError(tx("saveError"));
     } finally {
+      mutationRef.current = false;
       setBusyKey(null);
     }
   }
@@ -195,7 +224,12 @@ export function HomeAdminManager() {
     if (index < 0 || target < 0 || target >= current.length) return;
     const next = [...current];
     [next[index], next[target]] = [next[target]!, next[index]!];
-    await run(`section-order-${slug}`, () => reorderHomeSections(next));
+    await run(`section-order-${slug}`, () => reorderHomeSections(next), (updated) => {
+      const order = new Map(updated.map((section) => [section.slug, section.sort_order]));
+      const merge = (current: HomeSectionAdmin[]) => current.map((section) => ({ ...section, sort_order: order.get(section.slug) ?? section.sort_order })).sort((a, b) => a.sort_order - b.sort_order);
+      setSections(merge);
+      setDrafts(merge);
+    }, tx("orderSaved"));
   }
 
   async function moveItem(section: HomeSectionAdmin, itemId: number, direction: -1 | 1) {
@@ -205,7 +239,12 @@ export function HomeAdminManager() {
     if (index < 0 || target < 0 || target >= current.length) return;
     const next = [...current];
     [next[index], next[target]] = [next[target]!, next[index]!];
-    await run(`item-order-${itemId}`, () => reorderHomeItems(section.slug, next));
+    await run(`item-order-${itemId}`, () => reorderHomeItems(section.slug, next), (updated) => {
+      const order = new Map(updated.map((item) => [item.id, item.sort_order]));
+      const merge = (current: HomeSectionAdmin[]) => current.map((candidate) => candidate.slug !== section.slug ? candidate : { ...candidate, items: candidate.items.map((item) => ({ ...item, sort_order: order.get(item.id) ?? item.sort_order })).sort((a, b) => a.sort_order - b.sort_order) });
+      setSections(merge);
+      setDrafts(merge);
+    }, tx("orderSaved"));
   }
 
   if (!selectedSection || !selectedDraft) {
@@ -216,7 +255,7 @@ export function HomeAdminManager() {
         </div>
       );
     }
-    return <div className="rounded-brand border border-champagne-beige bg-admin-surface p-4 text-sm text-soft-brown">Loading homepage content...</div>;
+    return <div className="rounded-brand border border-champagne-beige bg-admin-surface p-4 text-sm text-soft-brown">{tx("loadingHomepageContent")}</div>;
   }
 
   return (
@@ -224,31 +263,31 @@ export function HomeAdminManager() {
       <header className="rounded-brand border border-admin-border/50 bg-admin-surface p-4 shadow-sm sm:p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-admin-muted">Homepage builder</p>
-            <h1 className="mt-1 font-heading text-2xl font-semibold text-charcoal">Homepage</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-soft-brown">Edit public homepage sections, images, ordering, publish state, and translations.</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-admin-muted">{tx("homepageBuilder")}</p>
+            <h1 className="mt-1 font-heading text-2xl font-semibold text-charcoal">{tx("homepage")}</h1>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-soft-brown">{tx("editPublicHomepageSectionsImagesOrderingPublishStateAndTranslations")}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Link href="/" className="inline-flex min-h-10 items-center justify-center rounded-brand border border-champagne-beige bg-warm-ivory px-3 text-sm font-medium text-charcoal transition-colors hover:bg-champagne-beige/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown focus-visible:ring-offset-2">View homepage</Link>
-            <Link href="/admin/site-media" className="inline-flex min-h-10 items-center justify-center rounded-brand border border-champagne-beige bg-warm-ivory px-3 text-sm font-medium text-charcoal transition-colors hover:bg-champagne-beige/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown focus-visible:ring-offset-2">Site media</Link>
+            <Link href="/" className="inline-flex min-h-10 items-center justify-center rounded-brand border border-champagne-beige bg-warm-ivory px-3 text-sm font-medium text-charcoal transition-colors hover:bg-champagne-beige/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown focus-visible:ring-offset-2">{tx("viewHomepage")}</Link>
+            <Link href="/admin/site-media" className="inline-flex min-h-10 items-center justify-center rounded-brand border border-champagne-beige bg-warm-ivory px-3 text-sm font-medium text-charcoal transition-colors hover:bg-champagne-beige/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown focus-visible:ring-offset-2">{tx("siteMedia")}</Link>
           </div>
         </div>
         <div className="mt-5 grid gap-3 sm:grid-cols-3">
-          <OverviewTile label="Sections" value={`${overview.publishedSections}/${overview.totalSections}`} detail="published" />
-          <OverviewTile label="Items" value={`${overview.publishedItems}/${overview.totalItems}`} detail="published" />
-          <OverviewTile label="Translation gaps" value={<AdminTranslationGapButton gaps={allTranslationGaps} label="Homepage translation gaps" />} detail="need review" warning={overview.translationGaps > 0} />
+          <OverviewTile label={tx("sections")} value={`${overview.publishedSections}/${overview.totalSections}`} detail={tx("published")} />
+          <OverviewTile label={tx("items")} value={`${overview.publishedItems}/${overview.totalItems}`} detail={tx("published")} />
+          <OverviewTile label={tx("translationGaps")} value={<AdminTranslationGapButton gaps={allTranslationGaps} label={tx("homepageTranslationGaps")} />} detail={tx("needReview")} warning={overview.translationGaps > 0} />
         </div>
       </header>
 
-      {error ? <div className="rounded-brand border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div> : null}
+      {error ? <div role="alert" className="rounded-brand border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div> : null}
       {saveNotice ? <SaveConfirmation key={saveNotice.id} message={saveNotice.message} /> : null}
 
       <div className="grid gap-5 xl:grid-cols-[18rem_minmax(0,1fr)]">
         <aside className="hidden min-w-0 space-y-3 xl:sticky xl:top-24 xl:block xl:self-start">
           <div className="rounded-brand border border-admin-border/50 bg-admin-surface p-3 shadow-sm">
             <div className="mb-2 flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-charcoal">Page sections</h2>
-              <span className="rounded-brand bg-admin-surface px-2 py-1 text-xs font-medium text-soft-brown">{sections.length} total</span>
+              <h2 className="text-sm font-semibold text-charcoal">{tx("pageSections")}</h2>
+              <span className="rounded-brand bg-admin-surface px-2 py-1 text-xs font-medium text-soft-brown">{tx("totalCount", { count: sections.length })}</span>
             </div>
             <div className="space-y-2">
               {sections.map((section, index) => (
@@ -270,12 +309,12 @@ export function HomeAdminManager() {
               setAddingItemForSlug(selectedSection.slug);
             } : undefined}
             onMoveSection={(direction) => moveSection(selectedSection.slug, direction)}
-            onToggleSection={() => run(`section-publish-${selectedSection.slug}`, () => setHomeSectionPublished(selectedSection.slug, !selectedSection.is_published))}
+            onToggleSection={() => run(`section-publish-${selectedSection.slug}`, () => setHomeSectionPublished(selectedSection.slug, !selectedSection.is_published), (updated) => reconcileSection(updated, ["is_published"]), tx(selectedSection.is_published ? "sectionHidden" : "sectionPublished"))}
             onTabChange={setActiveTab}
           />
 
           <div className="p-4 sm:p-5">
-            {activeTab === "content" ? (
+            <AdminEditorPanel idPrefix="home-editor" value="content" active={activeTab === "content"}>
               <ContentTab
                 section={selectedSection}
                 draft={selectedDraft}
@@ -291,13 +330,13 @@ export function HomeAdminManager() {
                   cta_label_en: selectedDraft.cta_label_en,
                   cta_label_bg: selectedDraft.cta_label_bg,
                   cta_href: selectedDraft.cta_href,
-                }))}
-                onUploadImage={(file) => run(`section-image-${selectedSection.slug}`, () => uploadHomeSectionImage(selectedSection.slug, file))}
-                onClearImage={() => run(`section-image-clear-${selectedSection.slug}`, () => clearHomeSectionImage(selectedSection.slug))}
+                }), (updated) => reconcileSection(updated, ["heading_en", "heading_bg", "subheading_en", "subheading_bg", "body_en", "body_bg", "cta_label_en", "cta_label_bg", "cta_href"], selectedDraft), tx("contentSaved"))}
+                onUploadImage={(file) => run(`section-image-${selectedSection.slug}`, () => uploadHomeSectionImage(selectedSection.slug, file), (updated) => reconcileSection(updated, ["image", "image_id"]), tx("imageSaved"))}
+                onClearImage={() => run(`section-image-clear-${selectedSection.slug}`, () => clearHomeSectionImage(selectedSection.slug), (updated) => reconcileSection(updated, ["image", "image_id"]), tx("imageSaved"))}
               />
-            ) : null}
+            </AdminEditorPanel>
 
-            {activeTab === "items" ? (
+            <AdminEditorPanel idPrefix="home-editor" value="items" active={activeTab === "items"}>
               <ItemsTab
                 section={selectedSection}
                 draft={selectedDraft}
@@ -311,35 +350,41 @@ export function HomeAdminManager() {
                 onItemChange={updateItemDraft}
                 onNewItemChange={(patch) => updateNewItem(selectedSection.slug, patch)}
                 onMoveItem={(itemId, direction) => moveItem(selectedSection, itemId, direction)}
-                onToggleItem={(item) => run(`item-publish-${item.id}`, () => setHomeItemPublished(selectedSection.slug, item.id, !item.is_published))}
-                onDeleteItem={(item) => run(`item-delete-${item.id}`, () => deleteHomeItem(selectedSection.slug, item.id))}
-                onSaveItem={(item) => run(`item-save-${item.id}`, () => updateHomeItem(selectedSection.slug, item.id, homeItemPatch(item)))}
-                onUploadItemImage={(item, file) => run(`item-image-${item.id}`, () => uploadHomeItemImage(selectedSection.slug, item.id, file))}
-                onClearItemImage={(item) => run(`item-image-clear-${item.id}`, () => clearHomeItemImage(selectedSection.slug, item.id))}
-                onCreateItem={() => run(`item-create-${selectedSection.slug}`, async () => {
-                  const newItem = newItems[selectedSection.slug] ?? EMPTY_ITEM;
-                  await createHomeItem(selectedSection.slug, {
-                    title_en: newItem.title_en,
-                    title_bg: newItem.title_bg || null,
-                    text_en: newItem.text_en || null,
-                    text_bg: newItem.text_bg || null,
-                    link_href: newItem.link_href || null,
-                    is_published: newItem.is_published ?? true,
-                  });
-                  setNewItems((current) => ({ ...current, [selectedSection.slug]: EMPTY_ITEM }));
-                  setAddingItemForSlug(null);
-                })}
+                onToggleItem={(item) => run(`item-publish-${item.id}`, () => setHomeItemPublished(selectedSection.slug, item.id, !item.is_published), (updated) => reconcileItem(selectedSection.slug, updated, ["is_published"]), tx(item.is_published ? "itemHidden" : "itemPublished"))}
+                onDeleteItem={(item) => run(`item-delete-${item.id}`, () => deleteHomeItem(selectedSection.slug, item.id), () => removeItem(selectedSection.slug, item.id), tx("itemDeleted"))}
+                onSaveItem={(item) => run(`item-save-${item.id}`, () => updateHomeItem(selectedSection.slug, item.id, homeItemPatch(item)), (updated) => reconcileItem(selectedSection.slug, updated, ["title_en", "title_bg", "text_en", "text_bg", "link_href"], item), tx("itemSaved"))}
+                onUploadItemImage={(item, file) => run(`item-image-${item.id}`, () => uploadHomeItemImage(selectedSection.slug, item.id, file), (updated) => reconcileItem(selectedSection.slug, updated, ["image", "image_id"]), tx("imageSaved"))}
+                onClearItemImage={(item) => run(`item-image-clear-${item.id}`, () => clearHomeItemImage(selectedSection.slug, item.id), (updated) => reconcileItem(selectedSection.slug, updated, ["image", "image_id"]), tx("imageSaved"))}
+                onCreateItem={() => {
+                  const submitted = newItems[selectedSection.slug] ?? EMPTY_ITEM;
+                  return run("item-create-" + selectedSection.slug, () => createHomeItem(selectedSection.slug, {
+                    ...submitted,
+                    title_bg: submitted.title_bg || null,
+                    text_en: submitted.text_en || null,
+                    text_bg: submitted.text_bg || null,
+                    link_href: submitted.link_href || null,
+                    is_published: submitted.is_published ?? true,
+                  }), (created) => {
+                    const append = (current: HomeSectionAdmin[]) => current.map((section) => section.slug !== selectedSection.slug ? section : { ...section, items: [...section.items, created] });
+                    setSections(append);
+                    setDrafts(append);
+                    setNewItems((current) => ({ ...current, [selectedSection.slug]: {
+                      ...current[selectedSection.slug],
+                      ...Object.fromEntries(Object.keys(EMPTY_ITEM).filter((key) => (current[selectedSection.slug] ?? EMPTY_ITEM)[key as keyof CreateHomeItemRequest] === submitted[key as keyof CreateHomeItemRequest]).map((key) => [key, ""])),
+                    } as CreateHomeItemRequest }));
+                  }, tx("itemCreated"));
+                }}
               />
-            ) : null}
+            </AdminEditorPanel>
 
-            {activeTab === "settings" ? (
+            <AdminEditorPanel idPrefix="home-editor" value="settings" active={activeTab === "settings"}>
               <SettingsTab
                 section={selectedSection}
                 busyKey={busyKey}
                 onMoveSection={(direction) => moveSection(selectedSection.slug, direction)}
-                onToggleSection={() => run(`section-publish-${selectedSection.slug}`, () => setHomeSectionPublished(selectedSection.slug, !selectedSection.is_published))}
+                onToggleSection={() => run(`section-publish-${selectedSection.slug}`, () => setHomeSectionPublished(selectedSection.slug, !selectedSection.is_published), (updated) => reconcileSection(updated, ["is_published"]), tx(selectedSection.is_published ? "sectionHidden" : "sectionPublished"))}
               />
-            ) : null}
+            </AdminEditorPanel>
           </div>
         </section>
       </div>
@@ -358,29 +403,30 @@ function EditorHeader({ section, activeTab, index, totalSections, busyKey, onAdd
   onToggleSection: () => void;
   onTabChange: (tab: EditorTab) => void;
 }) {
+  const tx = useTranslations("admin.contentHome");
   return (
     <div className="border-b border-admin-border/40 p-4 sm:p-5">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge active={section.is_published} activeLabel="Published" inactiveLabel="Hidden" />
-            <span className="rounded-brand bg-admin-surface-muted px-2 py-1 text-xs font-semibold text-soft-brown">{SECTION_TYPE_LABELS[section.type]}</span>
+            <StatusBadge active={section.is_published} activeLabel={tx("publishedText")} inactiveLabel={tx("hidden")} />
+            <span className="rounded-brand bg-admin-surface-muted px-2 py-1 text-xs font-semibold text-soft-brown">{tx("sectionType." + section.type)}</span>
           </div>
           <h2 className="mt-2 break-words font-heading text-2xl text-charcoal">{section.heading_en || section.slug}</h2>
-          <p className="mt-1 text-sm text-soft-brown">Order and visibility for this public homepage section.</p>
+          <p className="mt-1 text-sm text-soft-brown">{tx("orderAndVisibilityForThisPublicHomepageSection")}</p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-          {onAddItem ? <Button type="button" size="sm" onClick={onAddItem}>Add item</Button> : null}
-          <Button type="button" size="sm" variant="secondary" disabled={index <= 0} isLoading={busyKey === `section-order-${section.slug}`} onClick={() => onMoveSection(-1)}>Move up</Button>
-          <Button type="button" size="sm" variant="secondary" disabled={index < 0 || index >= totalSections - 1} isLoading={busyKey === `section-order-${section.slug}`} onClick={() => onMoveSection(1)}>Move down</Button>
-          <Button type="button" size="sm" variant="secondary" className="col-span-2" isLoading={busyKey === `section-publish-${section.slug}`} onClick={onToggleSection}>{section.is_published ? "Hide section" : "Publish section"}</Button>
+          {onAddItem ? <Button type="button" size="sm" onClick={onAddItem}>{tx("addItem")}</Button> : null}
+          <Button type="button" size="sm" variant="secondary" disabled={Boolean(busyKey) || (index <= 0)} isLoading={busyKey === `section-order-${section.slug}`} onClick={() => onMoveSection(-1)}>{tx("moveUp")}</Button>
+          <Button type="button" size="sm" variant="secondary" disabled={Boolean(busyKey) || (index < 0 || index >= totalSections - 1)} isLoading={busyKey === `section-order-${section.slug}`} onClick={() => onMoveSection(1)}>{tx("moveDown")}</Button>
+          <Button disabled={Boolean(busyKey)} type="button" size="sm" variant="secondary" className="col-span-2" isLoading={busyKey === `section-publish-${section.slug}`} onClick={onToggleSection}>{section.is_published ? tx("hideSection") : tx("publishSection")}</Button>
         </div>
       </div>
-      <div className="mt-4 flex gap-2 overflow-x-auto" role="tablist" aria-label="Homepage editor sections">
-        <TabButton active={activeTab === "content"} onClick={() => onTabChange("content")}>Content</TabButton>
-        <TabButton active={activeTab === "items"} onClick={() => onTabChange("items")} disabled={!supportsSectionItems(section)}>Items</TabButton>
-        <TabButton active={activeTab === "settings"} onClick={() => onTabChange("settings")}>Visibility & order</TabButton>
-      </div>
+      <AdminEditorTabs idPrefix="home-editor" label={tx("editorTabs")} value={activeTab} onChange={onTabChange} className="mt-4" tabs={[
+        { value: "content", label: tx("content") },
+        { value: "items", label: tx("items"), disabled: !supportsSectionItems(section) },
+        { value: "settings", label: tx("visibilityOrder") },
+      ]} />
     </div>
   );
 }
@@ -394,25 +440,26 @@ function ContentTab({ section, draft, busyKey, onSectionChange, onSave, onUpload
   onUploadImage: (file: File) => void;
   onClearImage: () => void;
 }) {
+  const tx = useTranslations("admin.contentHome");
   return (
     <div className="space-y-5">
       <div className="grid gap-4 lg:grid-cols-2">
-        <LanguagePanel title="English" detail="Primary customer copy">
-          <Field id={homeSectionFieldId(section.slug, "heading-en")} label="Heading" value={draft.heading_en} onChange={(value) => onSectionChange(section.slug, "heading_en", value)} />
-          <Field id={homeSectionFieldId(section.slug, "subheading-en")} label="Subheading" value={draft.subheading_en ?? ""} onChange={(value) => onSectionChange(section.slug, "subheading_en", value || null)} />
-          <Area id={homeSectionFieldId(section.slug, "body-en")} label="Body" value={draft.body_en ?? ""} onChange={(value) => onSectionChange(section.slug, "body_en", value || null)} />
-          <Field id={homeSectionFieldId(section.slug, "cta-label-en")} label="CTA label EN" value={draft.cta_label_en ?? ""} onChange={(value) => onSectionChange(section.slug, "cta_label_en", value || null)} />
+        <LanguagePanel title={tx("english")} detail={tx("primaryCustomerCopy")}>
+          <Field id={homeSectionFieldId(section.slug, "heading-en")} label={tx("headingEn")} value={draft.heading_en} onChange={(value) => onSectionChange(section.slug, "heading_en", value)} />
+          <Field id={homeSectionFieldId(section.slug, "subheading-en")} label={tx("subheadingEn")} value={draft.subheading_en ?? ""} onChange={(value) => onSectionChange(section.slug, "subheading_en", value || null)} />
+          <Area id={homeSectionFieldId(section.slug, "body-en")} label={tx("bodyEn")} value={draft.body_en ?? ""} onChange={(value) => onSectionChange(section.slug, "body_en", value || null)} />
+          <Field id={homeSectionFieldId(section.slug, "cta-label-en")} label={tx("ctaLabelEn")} value={draft.cta_label_en ?? ""} onChange={(value) => onSectionChange(section.slug, "cta_label_en", value || null)} />
         </LanguagePanel>
-        <LanguagePanel title="Bulgarian" detail="Customer copy fallback uses English when empty">
-          <Field id={homeSectionFieldId(section.slug, "heading-bg")} label={<>Heading<MissingBgLabel show={isMissingTranslation(draft.heading_en, draft.heading_bg)} /></>} value={draft.heading_bg ?? ""} onChange={(value) => onSectionChange(section.slug, "heading_bg", value || null)} />
-          <Field id={homeSectionFieldId(section.slug, "subheading-bg")} label={<>Subheading<MissingBgLabel show={isMissingTranslation(draft.subheading_en, draft.subheading_bg)} /></>} value={draft.subheading_bg ?? ""} onChange={(value) => onSectionChange(section.slug, "subheading_bg", value || null)} />
-          <Area id={homeSectionFieldId(section.slug, "body-bg")} label={<>Body<MissingBgLabel show={isMissingTranslation(draft.body_en, draft.body_bg)} /></>} value={draft.body_bg ?? ""} onChange={(value) => onSectionChange(section.slug, "body_bg", value || null)} />
-          <Field id={homeSectionFieldId(section.slug, "cta-label-bg")} label={<>CTA label BG<MissingBgLabel show={isMissingTranslation(draft.cta_label_en, draft.cta_label_bg)} /></>} value={draft.cta_label_bg ?? ""} onChange={(value) => onSectionChange(section.slug, "cta_label_bg", value || null)} />
+        <LanguagePanel title={tx("bulgarian")} detail={tx("customerCopyFallbackUsesEnglishWhenEmpty")}>
+          <Field id={homeSectionFieldId(section.slug, "heading-bg")} label={<>{tx("headingBg")}<MissingBgLabel show={isMissingTranslation(draft.heading_en, draft.heading_bg)} /></>} value={draft.heading_bg ?? ""} onChange={(value) => onSectionChange(section.slug, "heading_bg", value || null)} />
+          <Field id={homeSectionFieldId(section.slug, "subheading-bg")} label={<>{tx("subheadingBg")}<MissingBgLabel show={isMissingTranslation(draft.subheading_en, draft.subheading_bg)} /></>} value={draft.subheading_bg ?? ""} onChange={(value) => onSectionChange(section.slug, "subheading_bg", value || null)} />
+          <Area id={homeSectionFieldId(section.slug, "body-bg")} label={<>{tx("bodyBg")}<MissingBgLabel show={isMissingTranslation(draft.body_en, draft.body_bg)} /></>} value={draft.body_bg ?? ""} onChange={(value) => onSectionChange(section.slug, "body_bg", value || null)} />
+          <Field id={homeSectionFieldId(section.slug, "cta-label-bg")} label={<>{tx("ctaLabelBg")}<MissingBgLabel show={isMissingTranslation(draft.cta_label_en, draft.cta_label_bg)} /></>} value={draft.cta_label_bg ?? ""} onChange={(value) => onSectionChange(section.slug, "cta_label_bg", value || null)} />
         </LanguagePanel>
       </div>
-      <Field id={homeSectionFieldId(section.slug, "cta-href")} label="CTA href" value={draft.cta_href ?? ""} onChange={(value) => onSectionChange(section.slug, "cta_href", value || null)} />
-      <MediaControls image={section.image} busy={busyKey === `section-image-${section.slug}` || busyKey === `section-image-clear-${section.slug}`} onUpload={onUploadImage} onClear={onClearImage} />
-      <Button type="button" isLoading={busyKey === `section-save-${section.slug}`} onClick={onSave}>Save content</Button>
+      <Field id={homeSectionFieldId(section.slug, "cta-href")} label={tx("ctaHref")} value={draft.cta_href ?? ""} onChange={(value) => onSectionChange(section.slug, "cta_href", value || null)} />
+      <MediaControls image={section.image} busy={Boolean(busyKey)} onUpload={onUploadImage} onClear={onClearImage} />
+      <Button disabled={Boolean(busyKey)} type="button" isLoading={busyKey === `section-save-${section.slug}`} onClick={onSave}>{tx("saveContent")}</Button>
     </div>
   );
 }
@@ -437,23 +484,25 @@ function ItemsTab({ section, draft, editingItemId, addingItemForSlug, newItem, b
   onClearItemImage: (item: HomeItemAdmin) => void;
   onCreateItem: () => void;
 }) {
+  const tx = useTranslations("admin.contentHome");
   if (!supportsSectionItems(draft)) {
-    return <div className="rounded-brand border border-dashed border-muted-gold bg-admin-surface p-4 text-sm text-soft-brown">This section does not use child items.</div>;
+    return <div className="rounded-brand border border-dashed border-muted-gold bg-admin-surface p-4 text-sm text-soft-brown">{tx("thisSectionDoesNotUseChildItems")}</div>;
   }
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-heading text-xl text-charcoal">Items</h3>
-          <p className="mt-1 text-sm text-soft-brown">Add, edit, hide, reorder, and upload item images.</p>
+          <h3 className="font-heading text-xl text-charcoal">{tx("items")}</h3>
+          <p className="mt-1 text-sm text-soft-brown">{tx("addEditHideReorderAndUploadItemImages")}</p>
         </div>
-        <Button type="button" size="sm" onClick={onAddItem}>Add item</Button>
+        <Button type="button" size="sm" onClick={onAddItem}>{tx("addItem")}</Button>
       </div>
       {addingItemForSlug === section.slug ? (
         <ItemEditor
-          title="New item"
+          idPrefix={"home-item-" + section.slug + "-new"}
+          title={tx("newItem")}
           values={newItem}
-          busy={busyKey === `item-create-${section.slug}`}
+          busy={Boolean(busyKey)}
           onChange={onNewItemChange}
           onSave={onCreateItem}
           onCancel={onCancelAdd}
@@ -467,32 +516,33 @@ function ItemsTab({ section, draft, editingItemId, addingItemForSlug, newItem, b
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full bg-admin-surface px-2 py-1 text-xs font-semibold text-soft-brown">{String(index + 1).padStart(2, "0")}</span>
-                  <StatusBadge active={item.is_published} activeLabel="Published" inactiveLabel="Hidden" />
-                  <AdminTranslationGapButton gaps={itemTranslationGaps(section.slug, item, () => onEditItem(item.id))} label={`${item.title_en || `Item ${index + 1}`} translation gaps`} />
+                  <StatusBadge active={item.is_published} activeLabel={tx("publishedText")} inactiveLabel={tx("hidden")} />
+                  <AdminTranslationGapButton gaps={itemTranslationGaps(section.slug, item, () => onEditItem(item.id), tx)} label={tx("gapsFor", { name: item.title_en || tx("itemNumber", { number: index + 1 }) })} />
                 </div>
                 <h4 className="mt-2 break-words font-heading text-xl text-charcoal">{item.title_en}</h4>
                 {item.text_en ? <p className="mt-1 line-clamp-2 text-sm leading-6 text-soft-brown">{item.text_en}</p> : null}
               </div>
               <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
-                <Button type="button" size="sm" variant="ghost" disabled={index === 0} onClick={() => onMoveItem(item.id, -1)}>Move up</Button>
-                <Button type="button" size="sm" variant="ghost" disabled={index === draft.items.length - 1} onClick={() => onMoveItem(item.id, 1)}>Move down</Button>
-                <Button type="button" size="sm" variant="secondary" onClick={() => onToggleItem(item)}>{item.is_published ? "Hide" : "Publish"}</Button>
-                <Button type="button" size="sm" variant={editing ? "secondary" : "primary"} onClick={() => onEditItem(editing ? null : item.id)}>{editing ? "Close" : "Edit"}</Button>
-                <DeleteIconButton label="Delete item" onClick={() => onDeleteItem(item)} />
+                <Button type="button" size="sm" variant="ghost" disabled={Boolean(busyKey) || (index === 0)} onClick={() => onMoveItem(item.id, -1)}>{tx("moveUp")}</Button>
+                <Button type="button" size="sm" variant="ghost" disabled={Boolean(busyKey) || (index === draft.items.length - 1)} onClick={() => onMoveItem(item.id, 1)}>{tx("moveDown")}</Button>
+                <Button disabled={Boolean(busyKey)} type="button" size="sm" variant="secondary" onClick={() => onToggleItem(item)}>{item.is_published ? tx("hide") : tx("publish")}</Button>
+                <Button type="button" size="sm" variant={editing ? "secondary" : "primary"} onClick={() => onEditItem(editing ? null : item.id)}>{editing ? tx("close") : tx("edit")}</Button>
+                <DeleteIconButton disabled={Boolean(busyKey)} label={tx("deleteItem")} onClick={() => onDeleteItem(item)} />
               </div>
             </div>
             {editing ? (
               <div className="mt-4 border-t border-champagne-beige pt-4">
                 <ItemEditor
-                  title="Edit item"
+                  idPrefix={"home-item-" + section.slug + "-" + item.id}
+                  title={tx("editItem")}
                   values={item}
-                  busy={busyKey === `item-save-${item.id}`}
+                  busy={Boolean(busyKey)}
                   onChange={(patch) => Object.entries(patch).forEach(([key, value]) => onItemChange(section.slug, item.id, key as keyof HomeItemAdmin, value ?? null))}
                   onSave={() => onSaveItem(item)}
                   onCancel={() => onEditItem(null)}
                 />
                 <div className="mt-4">
-                  <MediaControls image={item.image} busy={busyKey === `item-image-${item.id}` || busyKey === `item-image-clear-${item.id}`} onUpload={(file) => onUploadItemImage(item, file)} onClear={() => onClearItemImage(item)} />
+                  <MediaControls image={item.image} busy={Boolean(busyKey)} onUpload={(file) => onUploadItemImage(item, file)} onClear={() => onClearItemImage(item)} />
                 </div>
               </div>
             ) : null}
@@ -503,7 +553,8 @@ function ItemsTab({ section, draft, editingItemId, addingItemForSlug, newItem, b
   );
 }
 
-function ItemEditor({ title, values, busy, onChange, onSave, onCancel }: {
+function ItemEditor({ idPrefix, title, values, busy, onChange, onSave, onCancel }: {
+  idPrefix: string;
   title: string;
   values: CreateHomeItemRequest | HomeItemAdmin;
   busy: boolean;
@@ -511,23 +562,24 @@ function ItemEditor({ title, values, busy, onChange, onSave, onCancel }: {
   onSave: () => void;
   onCancel: () => void;
 }) {
+  const tx = useTranslations("admin.contentHome");
   return (
     <div className="space-y-4 rounded-brand border border-champagne-beige bg-admin-surface p-4">
       <h4 className="font-heading text-lg text-charcoal">{title}</h4>
       <div className="grid gap-4 lg:grid-cols-2">
-        <LanguagePanel title="English" detail="Primary item text">
-          <Field id="home-item-title-en" label="Title" value={values.title_en ?? ""} onChange={(value) => onChange({ title_en: value })} />
-          <Area id="home-item-text-en" label="Text" value={values.text_en ?? ""} onChange={(value) => onChange({ text_en: value || null })} />
+        <LanguagePanel title={tx("english")} detail={tx("primaryItemText")}>
+          <Field id={idPrefix + "-title-en"} label={tx("titleEn")} value={values.title_en ?? ""} onChange={(value) => onChange({ title_en: value })} />
+          <Area id={idPrefix + "-text-en"} label={tx("textEn")} value={values.text_en ?? ""} onChange={(value) => onChange({ text_en: value || null })} />
         </LanguagePanel>
-        <LanguagePanel title="Bulgarian" detail="Fallback uses English when empty">
-          <Field id="home-item-title-bg" label={<>Title<MissingBgLabel show={isMissingTranslation(values.title_en, values.title_bg)} /></>} value={values.title_bg ?? ""} onChange={(value) => onChange({ title_bg: value || null })} />
-          <Area id="home-item-text-bg" label={<>Text<MissingBgLabel show={isMissingTranslation(values.text_en, values.text_bg)} /></>} value={values.text_bg ?? ""} onChange={(value) => onChange({ text_bg: value || null })} />
+        <LanguagePanel title={tx("bulgarian")} detail={tx("fallbackUsesEnglishWhenEmpty")}>
+          <Field id={idPrefix + "-title-bg"} label={<>{tx("titleBg")}<MissingBgLabel show={isMissingTranslation(values.title_en, values.title_bg)} /></>} value={values.title_bg ?? ""} onChange={(value) => onChange({ title_bg: value || null })} />
+          <Area id={idPrefix + "-text-bg"} label={<>{tx("textBg")}<MissingBgLabel show={isMissingTranslation(values.text_en, values.text_bg)} /></>} value={values.text_bg ?? ""} onChange={(value) => onChange({ text_bg: value || null })} />
         </LanguagePanel>
       </div>
-      <Field id="home-item-link" label="Link href" value={values.link_href ?? ""} onChange={(value) => onChange({ link_href: value || null })} />
+      <Field id={idPrefix + "-link"} label={tx("linkHref")} value={values.link_href ?? ""} onChange={(value) => onChange({ link_href: value || null })} />
       <div className="flex flex-wrap gap-2">
-        <Button type="button" isLoading={busy} onClick={onSave}>Save item</Button>
-        <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
+        <Button disabled={busy} type="button" isLoading={busy} onClick={onSave}>{tx("saveItem")}</Button>
+        <Button type="button" variant="secondary" onClick={onCancel}>{tx("cancel")}</Button>
       </div>
     </div>
   );
@@ -539,22 +591,23 @@ function SettingsTab({ section, busyKey, onMoveSection, onToggleSection }: {
   onMoveSection: (direction: -1 | 1) => void;
   onToggleSection: () => void;
 }) {
+  const tx = useTranslations("admin.contentHome");
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="rounded-brand border border-champagne-beige bg-warm-ivory p-4">
-        <h3 className="font-heading text-lg font-semibold text-charcoal">Visibility</h3>
-        <p className="mt-1 text-sm leading-6 text-soft-brown">Hidden sections stay in admin, but customers do not see them on the homepage.</p>
+        <h3 className="font-heading text-lg font-semibold text-charcoal">{tx("visibility")}</h3>
+        <p className="mt-1 text-sm leading-6 text-soft-brown">{tx("hiddenSectionsStayInAdminButCustomersDoNotSeeThemOnTheHomepage")}</p>
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <StatusBadge active={section.is_published} activeLabel="Published" inactiveLabel="Hidden" />
-          <Button type="button" variant="secondary" isLoading={busyKey === `section-publish-${section.slug}`} onClick={onToggleSection}>{section.is_published ? "Hide section" : "Publish section"}</Button>
+          <StatusBadge active={section.is_published} activeLabel={tx("publishedText")} inactiveLabel={tx("hidden")} />
+          <Button disabled={Boolean(busyKey)} type="button" variant="secondary" isLoading={busyKey === `section-publish-${section.slug}`} onClick={onToggleSection}>{section.is_published ? tx("hideSection") : tx("publishSection")}</Button>
         </div>
       </div>
       <div className="rounded-brand border border-champagne-beige bg-warm-ivory p-4">
-        <h3 className="font-heading text-lg font-semibold text-charcoal">Order</h3>
-        <p className="mt-1 text-sm leading-6 text-soft-brown">Move this section up or down in the public homepage flow.</p>
+        <h3 className="font-heading text-lg font-semibold text-charcoal">{tx("order")}</h3>
+        <p className="mt-1 text-sm leading-6 text-soft-brown">{tx("moveThisSectionUpOrDownInThePublicHomepageFlow")}</p>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" onClick={() => onMoveSection(-1)}>Move up</Button>
-          <Button type="button" variant="secondary" onClick={() => onMoveSection(1)}>Move down</Button>
+          <Button disabled={Boolean(busyKey)} type="button" variant="secondary" onClick={() => onMoveSection(-1)}>{tx("moveUp")}</Button>
+          <Button disabled={Boolean(busyKey)} type="button" variant="secondary" onClick={() => onMoveSection(1)}>{tx("moveDown")}</Button>
         </div>
       </div>
     </div>
@@ -562,23 +615,23 @@ function SettingsTab({ section, busyKey, onMoveSection, onToggleSection }: {
 }
 
 function MediaControls({ image, busy, onUpload, onClear }: { image: string | null; busy: boolean; onUpload: (file: File) => void; onClear: () => void }) {
+  const tx = useTranslations("admin.contentHome");
   return (
     <div className="rounded-brand border border-champagne-beige bg-warm-ivory p-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h3 className="font-heading text-lg text-charcoal">Image</h3>
-          <p className="mt-1 text-sm text-soft-brown">Upload a section or item image. Empty images fall back to Site media where supported.</p>
+          <h3 className="font-heading text-lg text-charcoal">{tx("image")}</h3>
+          <p className="mt-1 text-sm text-soft-brown">{tx("uploadASectionOrItemImageEmptyImagesFallBackToSiteMediaWhereSupported")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <label className="inline-flex min-h-10 cursor-pointer items-center rounded-brand border border-champagne-beige px-3 text-sm text-soft-brown hover:bg-champagne-beige/40">
-            Upload
-            <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={busy} onChange={(event) => {
+            {tx("upload")}<input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={busy} onChange={(event) => {
               const file = event.target.files?.[0];
               if (file) onUpload(file);
               event.currentTarget.value = "";
             }} />
           </label>
-          <Button type="button" size="sm" variant="secondary" disabled={!image || busy} onClick={onClear}>Clear</Button>
+          <Button type="button" size="sm" variant="secondary" disabled={busy || (!image || busy)} onClick={onClear}>{tx("clear")}</Button>
         </div>
       </div>
       {image ? <img src={image} alt="" className="mt-3 aspect-[16/9] w-full max-w-md rounded-brand object-cover" /> : null}
@@ -587,13 +640,14 @@ function MediaControls({ image, busy, onUpload, onClear }: { image: string | nul
 }
 
 function SectionCard({ section, index, selected, onSelect }: { section: HomeSectionAdmin; index: number; selected: boolean; onSelect: () => void }) {
+  const tx = useTranslations("admin.contentHome");
   return (
     <button type="button" onClick={onSelect} className={cn("block w-full rounded-brand border p-3 text-left transition-colors", selected ? "border-admin-primary bg-warm-ivory shadow-sm" : "border-admin-border/45 bg-admin-surface hover:border-admin-accent")} aria-current={selected ? "true" : undefined}>
       <div className="flex items-start gap-3">
         <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-admin-surface-muted text-sm font-semibold text-charcoal">{String(index + 1).padStart(2, "0")}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-charcoal">{section.heading_en || section.slug}</span>
-          <span className="mt-1 block text-xs text-soft-brown">{SECTION_TYPE_LABELS[section.type]}</span>
+          <span className="mt-1 block text-xs text-soft-brown">{tx("sectionType." + section.type)}</span>
         </span>
         <StatusBadge active={section.is_published} activeLabel="" inactiveLabel="" />
       </div>
@@ -606,7 +660,7 @@ function OverviewTile({ label, value, detail, warning = false }: { label: string
 }
 
 function LanguagePanel({ title, detail, children }: { title: string; detail: string; children: React.ReactNode }) {
-  return <div className="space-y-3 rounded-brand border border-champagne-beige bg-warm-ivory p-4"><div><h3 className="font-heading text-lg font-semibold text-charcoal">{title}</h3><p className="mt-1 text-xs text-soft-brown">{detail}</p></div>{children}</div>;
+  return <div role="group" aria-label={title} className="space-y-3 rounded-brand border border-champagne-beige bg-warm-ivory p-4"><div><h3 className="font-heading text-lg font-semibold text-charcoal">{title}</h3><p className="mt-1 text-xs text-soft-brown">{detail}</p></div>{children}</div>;
 }
 
 function Field({ id, label, value, onChange }: { id: string; label: React.ReactNode; value: string; onChange: (value: string) => void }) {
@@ -617,12 +671,9 @@ function Area({ id, label, value, onChange }: { id: string; label: React.ReactNo
   return <label className="block text-sm font-medium text-charcoal" htmlFor={id}>{label}<textarea id={id} value={value} rows={5} onChange={(event) => onChange(event.target.value)} className="mt-1 w-full rounded-brand border border-champagne-beige bg-admin-surface px-3 py-2 text-sm leading-6 text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown" /></label>;
 }
 
-function TabButton({ active, disabled, onClick, children }: { active: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
-  return <button type="button" role="tab" aria-selected={active} disabled={disabled} onClick={onClick} className={cn("min-h-10 whitespace-nowrap rounded-brand px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus", active ? "bg-charcoal text-white" : "bg-warm-ivory text-soft-brown hover:bg-champagne-beige/50 hover:text-charcoal", disabled && "cursor-not-allowed opacity-50")}>{children}</button>;
-}
-
 function StatusBadge({ active, activeLabel, inactiveLabel }: { active: boolean; activeLabel: string; inactiveLabel: string }) {
-  return <span className={cn("inline-flex min-h-6 items-center rounded-full px-2 py-1 text-xs font-semibold", active ? "bg-green-50 text-green-800" : "bg-amber-50 text-amber-800")}>{active ? activeLabel || "Published" : inactiveLabel || "Hidden"}</span>;
+  const tx = useTranslations("admin.contentHome");
+  return <span className={cn("inline-flex min-h-6 items-center rounded-full px-2 py-1 text-xs font-semibold", active ? "bg-green-50 text-green-800" : "bg-amber-50 text-amber-800")}>{active ? activeLabel || tx("publishedStatus") : inactiveLabel || tx("hiddenStatus")}</span>;
 }
 
 function homeSectionFieldId(slug: string, field: string) {
@@ -642,21 +693,21 @@ function summarizeSections(sections: HomeSectionAdmin[]) {
   }, { totalSections: 0, publishedSections: 0, totalItems: 0, publishedItems: 0, translationGaps: 0 });
 }
 
-function translationGapsForSection(section: HomeSectionAdmin, options?: { onSectionField?: () => void; onItemField?: (itemId: number) => void }): AdminTranslationGap[] {
+function translationGapsForSection(section: HomeSectionAdmin, options?: { onSectionField?: () => void; onItemField?: (itemId: number) => void }, tx?: (key: string, values?: Record<string, string | number>) => string): AdminTranslationGap[] {
   const gaps: AdminTranslationGap[] = [];
-  if (isMissingTranslation(section.heading_en, section.heading_bg)) gaps.push({ id: `home-section-${section.slug}-heading-bg`, fieldId: homeSectionFieldId(section.slug, "heading-bg"), label: `${section.heading_en} heading`, onFix: options?.onSectionField });
-  if (isMissingTranslation(section.subheading_en, section.subheading_bg)) gaps.push({ id: `home-section-${section.slug}-subheading-bg`, fieldId: homeSectionFieldId(section.slug, "subheading-bg"), label: `${section.heading_en} subheading`, onFix: options?.onSectionField });
-  if (isMissingTranslation(section.body_en, section.body_bg)) gaps.push({ id: `home-section-${section.slug}-body-bg`, fieldId: homeSectionFieldId(section.slug, "body-bg"), label: `${section.heading_en} body`, onFix: options?.onSectionField });
-  if (isMissingTranslation(section.cta_label_en, section.cta_label_bg)) gaps.push({ id: `home-section-${section.slug}-cta-label-bg`, fieldId: homeSectionFieldId(section.slug, "cta-label-bg"), label: `${section.heading_en} CTA`, onFix: options?.onSectionField });
+  if (isMissingTranslation(section.heading_en, section.heading_bg)) gaps.push({ id: `home-section-${section.slug}-heading-bg`, fieldId: homeSectionFieldId(section.slug, "heading-bg"), label: `${section.heading_en} > ${tx?.("headingBg") ?? ""}`, onFix: options?.onSectionField });
+  if (isMissingTranslation(section.subheading_en, section.subheading_bg)) gaps.push({ id: `home-section-${section.slug}-subheading-bg`, fieldId: homeSectionFieldId(section.slug, "subheading-bg"), label: `${section.heading_en} > ${tx?.("subheadingBg") ?? ""}`, onFix: options?.onSectionField });
+  if (isMissingTranslation(section.body_en, section.body_bg)) gaps.push({ id: `home-section-${section.slug}-body-bg`, fieldId: homeSectionFieldId(section.slug, "body-bg"), label: `${section.heading_en} > ${tx?.("bodyBg") ?? ""}`, onFix: options?.onSectionField });
+  if (isMissingTranslation(section.cta_label_en, section.cta_label_bg)) gaps.push({ id: `home-section-${section.slug}-cta-label-bg`, fieldId: homeSectionFieldId(section.slug, "cta-label-bg"), label: `${section.heading_en} > ${tx?.("ctaLabelBg") ?? ""}`, onFix: options?.onSectionField });
   for (const item of section.items) {
-    gaps.push(...itemTranslationGaps(section.slug, item, () => options?.onItemField?.(item.id)));
+    gaps.push(...itemTranslationGaps(section.slug, item, () => options?.onItemField?.(item.id), tx));
   }
   return gaps;
 }
 
-function itemTranslationGaps(sectionSlug: string, item: HomeItemAdmin, onFix?: () => void): AdminTranslationGap[] {
+function itemTranslationGaps(sectionSlug: string, item: HomeItemAdmin, onFix?: () => void, tx?: (key: string, values?: Record<string, string | number>) => string): AdminTranslationGap[] {
   const gaps: AdminTranslationGap[] = [];
-  if (isMissingTranslation(item.title_en, item.title_bg)) gaps.push({ id: `home-item-${sectionSlug}-${item.id}-title-bg`, fieldId: `home-item-${sectionSlug}-${item.id}-title-bg`, label: `${item.title_en} title`, onFix });
-  if (isMissingTranslation(item.text_en, item.text_bg)) gaps.push({ id: `home-item-${sectionSlug}-${item.id}-text-bg`, fieldId: `home-item-${sectionSlug}-${item.id}-text-bg`, label: `${item.title_en} text`, onFix });
+  if (isMissingTranslation(item.title_en, item.title_bg)) gaps.push({ id: `home-item-${sectionSlug}-${item.id}-title-bg`, fieldId: `home-item-${sectionSlug}-${item.id}-title-bg`, label: `${item.title_en} > ${tx?.("titleBg") ?? ""}`, onFix });
+  if (isMissingTranslation(item.text_en, item.text_bg)) gaps.push({ id: `home-item-${sectionSlug}-${item.id}-text-bg`, fieldId: `home-item-${sectionSlug}-${item.id}-text-bg`, label: `${item.title_en} > ${tx?.("textBg") ?? ""}`, onFix });
   return gaps;
 }

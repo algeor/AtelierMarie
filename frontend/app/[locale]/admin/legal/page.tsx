@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { createSellerLegalProfile, getAccountingConfig } from "@/lib/api";
 import { SaveConfirmation } from "@/components/admin/SaveConfirmation";
@@ -87,6 +87,7 @@ export default function AdminLegalPage() {
   const common = useTranslations("common");
   const [form, setForm] = useState<LegalForm>(EMPTY_FORM);
   const [loading, setLoading] = useState(true);
+  const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saveNotice, setSaveNotice] = useState(false);
@@ -141,6 +142,8 @@ export default function AdminLegalPage() {
   }
 
   async function save() {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     setError(null);
     setSaveNotice(false);
@@ -161,6 +164,7 @@ export default function AdminLegalPage() {
     } catch {
       setError(t("saveError"));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -171,8 +175,8 @@ export default function AdminLegalPage() {
 
   return (
     <div className="space-y-6">
-      {error && <p className="rounded-brand bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
-      {saveNotice && <SaveConfirmation message={common("saved")} onDismiss={() => setSaveNotice(false)} />}
+      {error && <p role="alert" className="rounded-brand bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {saveNotice && <SaveConfirmation message={t("profileSaved")} onDismiss={() => setSaveNotice(false)} />}
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div>

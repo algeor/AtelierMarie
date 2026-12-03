@@ -248,7 +248,7 @@ describe("AtelierAdminManager", () => {
     renderWithIntl(<AtelierAdminManager />);
     await screen.findAllByDisplayValue("The Atelier Marie");
 
-    fireEvent.change(screen.getAllByLabelText("Heading")[0]!, {
+    fireEvent.change(screen.getByLabelText("Heading (English)"), {
       target: { value: "Updated atelier hero" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save content" }));
@@ -283,7 +283,6 @@ describe("AtelierAdminManager", () => {
           text_en: "Romantic designs inspired by nature.",
           text_bg: "Романтични дизайни, вдъхновени от природата.",
           link_href: "/products?category=floral",
-          is_published: true,
         },
       );
     });
@@ -302,10 +301,10 @@ describe("AtelierAdminManager", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Items" }));
     fireEvent.click(screen.getAllByRole("button", { name: "Add link" })[0]!);
 
-    fireEvent.change(screen.getByLabelText("Title EN"), {
+    fireEvent.change(screen.getByLabelText("Title (English)"), {
       target: { value: "Seasonal Collection" },
     });
-    fireEvent.change(screen.getByLabelText("Title BG"), {
+    fireEvent.change(screen.getByLabelText("Title (Bulgarian)"), {
       target: { value: "Сезонна колекция" },
     });
     fireEvent.change(screen.getByLabelText("Product filter target"), {
@@ -325,7 +324,8 @@ describe("AtelierAdminManager", () => {
     });
 
     await waitFor(() => {
-      expect(screen.queryByRole("button", { name: "Create link" })).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Title (English)")).toHaveValue("");
+      expect(screen.getByRole("heading", { name: "Seasonal Collection" })).toBeInTheDocument();
     });
   });
 });
