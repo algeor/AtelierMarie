@@ -538,7 +538,7 @@ export function ProductListingClient({
                       onClick={() => selectProductTypeCategory(type.slug, null)}
                       aria-pressed={activeType && category === null}
                       className={cn(
-                        "mb-1 w-full rounded-brand px-3 py-2 text-left text-sm transition-colors",
+                        "mb-1 min-h-11 w-full rounded-brand px-3 py-2 text-left text-sm transition-colors",
                         activeType && category === null
                           ? "bg-primary/75 text-primary-foreground"
                           : "text-muted hover:bg-surface/60 hover:text-text",
@@ -559,7 +559,7 @@ export function ProductListingClient({
                             }
                             aria-pressed={activeCategory}
                             className={cn(
-                              "w-full rounded-brand px-3 py-2 text-left text-sm transition-colors",
+                              "min-h-11 w-full rounded-brand px-3 py-2 text-left text-sm transition-colors",
                               activeCategory
                                 ? "bg-primary/75 text-primary-foreground"
                                 : "text-muted hover:bg-surface/60 hover:text-text",
@@ -592,7 +592,7 @@ export function ProductListingClient({
                     aria-pressed={active}
                     onClick={() => toggleLabel(term.slug)}
                     className={cn(
-                      "rounded-pill px-3 py-1.5 text-sm transition-colors",
+                      "min-h-11 min-w-11 rounded-pill px-3 py-1.5 text-sm transition-colors",
                       active
                         ? "bg-primary/75 text-primary-foreground"
                         : "bg-surface/60 text-muted hover:bg-surface hover:text-text",

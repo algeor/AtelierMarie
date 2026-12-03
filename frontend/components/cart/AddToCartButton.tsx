@@ -11,6 +11,7 @@ import { useLocalizedError } from "@/lib/useLocalizedError";
 
 interface AddToCartButtonProps {
   productId: string;
+  productName?: string;
   canOrder?: boolean;
   availableNow?: boolean;
   quantity?: number;
@@ -22,6 +23,7 @@ interface AddToCartButtonProps {
 
 export function AddToCartButton({
   productId,
+  productName,
   canOrder = true,
   availableNow = true,
   quantity = 1,
@@ -76,6 +78,9 @@ export function AddToCartButton({
         disabled={disabled || status !== "idle" || !canOrder}
         tabIndex={tabIndex}
         isLoading={status === "loading"}
+        aria-label={productName
+          ? t(status === "success" ? "addedNamedProduct" : "addNamedProductToCart", { name: productName })
+          : undefined}
         aria-describedby={error ? errorId : undefined}
         className={cn("w-full sm:w-auto", className)}
       >

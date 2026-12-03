@@ -184,7 +184,7 @@ export function ProductGallery({
       {selectedVideo ? (
         <button
           type="button"
-          aria-label={name}
+          aria-label={t("playProductVideo")}
           onClick={() => setLightboxIndex(selectedIndex)}
           className="editorial-image-settle group relative block w-full overflow-hidden rounded-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-page"
         >
@@ -243,7 +243,12 @@ export function ProductGallery({
               <button
                 key={item.id}
                 type="button"
-                aria-label={name}
+                aria-label={item.kind === "video"
+                  ? t("viewProductVideo")
+                  : t("viewProductImage", {
+                    index: orderedImages.findIndex((image) => image.id === item.id) + 1,
+                    count: orderedImages.length,
+                  })}
                 aria-pressed={isSelected}
                 onClick={() => setSelectedItemId(item.id)}
                 className={cn(

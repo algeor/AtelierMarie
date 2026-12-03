@@ -33,7 +33,7 @@ describe("AddToCartButton", () => {
 
   it("shows 'Add to Cart' text when idle", () => {
     renderWithIntl(<AddToCartButton productId="test-candle" availableNow />);
-    expect(screen.getByRole("button")).toHaveTextContent("Add to Cart");
+    expect(screen.getByRole("button")).toHaveAccessibleName("Add to Cart");
   });
 
   it("keeps ordering enabled and shows crafted-later copy when unavailable now", () => {
@@ -60,6 +60,23 @@ describe("AddToCartButton", () => {
     renderWithIntl(<AddToCartButton productId="test-candle" availableNow />);
     fireEvent.click(screen.getByRole("button"));
     expect(screen.getByRole("button")).toBeDisabled();
+  });
+
+  it("retains the product name while pending and after adding in Bulgarian", async () => {
+    let resolveAdd!: () => void;
+    mockAddToCart.mockImplementation(() => new Promise<void>((resolve) => { resolveAdd = resolve; }));
+    renderWithIntl(
+      <NextIntlClientProvider locale="bg" messages={bgMessages}>
+        <AddToCartButton productId="test-candle" productName="Свещ" />
+      </NextIntlClientProvider>,
+    );
+    const button = screen.getByRole("button", { name: "Добави в кошницата: Свещ" });
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).toHaveAccessibleName("Добави в кошницата: Свещ");
+    resolveAdd();
+    await waitFor(() => expect(button).toHaveAccessibleName("Добавено: Свещ"));
   });
 
   it("explains a rejected quantity limit without showing success or opening the cart", async () => {

@@ -3,6 +3,8 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithIntl } from "../../test-utils";
 import { ProductGallery } from "@/components/products/ProductGallery";
+import { NextIntlClientProvider } from "next-intl";
+import bgMessages from "@/messages/bg.json";
 import type { ProductImage, ProductVideo } from "@/lib/types";
 
 vi.mock("next/image", () => ({
@@ -128,9 +130,7 @@ describe("ProductGallery", () => {
       />
     );
 
-    // Thumbnail buttons are labelled with the product name; select the second.
-    const thumbs = screen.getAllByRole("button", { name: "Lavender Dreams" });
-    fireEvent.click(thumbs[thumbs.length - 1]!);
+    fireEvent.click(screen.getByRole("button", { name: "View image 2 of 2" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Zoom image" }));
 
@@ -138,6 +138,30 @@ describe("ProductGallery", () => {
       img.getAttribute("src")?.includes("amber_zoom.webp")
     );
     expect(zoomImg).toBeTruthy();
+  });
+
+  it.each([
+    ["en", "View image 1 of 2", "View image 2 of 2", "View product video", "Play product video"],
+    ["bg", "Виж изображение 1 от 2", "Виж изображение 2 от 2", "Виж видеото на продукта", "Пусни видеото на продукта"],
+  ] as const)("names images independently of video order and preserves selection in %s", (locale, firstName, secondName, videoName, playName) => {
+    const gallery = <ProductGallery
+      name="Lavender Dreams" images={[secondImage, image]} video={readyVideo} primaryImageUrl={image.image_url}
+    />;
+    renderWithIntl(locale === "bg"
+      ? <NextIntlClientProvider locale="bg" messages={bgMessages}>{gallery}</NextIntlClientProvider>
+      : gallery);
+    const first = screen.getByRole("button", { name: firstName });
+    const second = screen.getByRole("button", { name: secondName });
+    const video = screen.getByRole("button", { name: videoName });
+    expect(first).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(second);
+    expect(second).toHaveAttribute("aria-pressed", "true");
+    expect(first).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByAltText("Lavender Dreams")).toHaveAttribute("src", expect.stringContaining("amber.webp"));
+    fireEvent.click(video);
+    expect(video).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: playName }));
+    expect(document.querySelector('video source[src*="lavender_video.mp4"]')).toBeTruthy();
   });
 
   it("falls back to a placeholder when a thumbnail fails to load", () => {

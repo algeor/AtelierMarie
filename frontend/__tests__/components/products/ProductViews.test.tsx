@@ -10,8 +10,8 @@ import type { ProductResponse } from "@/lib/types";
 import en from "@/messages/en.json";
 import bg from "@/messages/bg.json";
 
-const { replace, addToCart, toggleSaved, trackAnalytics } = vi.hoisted(() => ({
-  replace: vi.fn(), addToCart: vi.fn(), toggleSaved: vi.fn(), trackAnalytics: vi.fn(),
+const { replace, addToCart, toggleSaved, isSaved, trackAnalytics } = vi.hoisted(() => ({
+  replace: vi.fn(), addToCart: vi.fn(), toggleSaved: vi.fn(), isSaved: vi.fn(), trackAnalytics: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/en/products", useRouter: () => ({ replace }) }));
 vi.mock("@/i18n/navigation", () => ({
@@ -19,7 +19,7 @@ vi.mock("@/i18n/navigation", () => ({
 }));
 vi.mock("@/contexts/CartContext", () => ({ useCart: () => ({ addToCart, openDrawer: vi.fn() }) }));
 vi.mock("@/contexts/SavedProductsContext", () => ({
-  useOptionalSavedProducts: () => ({ isSaved: () => false, toggleSaved }),
+  useOptionalSavedProducts: () => ({ isSaved, toggleSaved }),
 }));
 vi.mock("@/lib/analytics", () => ({ trackAnalytics }));
 
@@ -47,6 +47,7 @@ describe("product view selection", () => {
   beforeEach(() => {
     window.localStorage.clear();
     vi.clearAllMocks();
+    isSaved.mockReturnValue(false);
   });
 
   it("switches the existing cards without navigation, reset or repeated impressions", async () => {
@@ -107,14 +108,32 @@ describe("product view selection", () => {
   it.each(["grid", "compact", "list"] as const)("retains cart, save and orderability in %s", async (view) => {
     window.localStorage.setItem(PRODUCT_VIEW_STORAGE_KEY, view);
     listing("en", [product, { ...product, id: "unavailable", name: "Unavailable", can_order: false }]);
-    const buttons = screen.getAllByRole("button", { name: "Add to Cart" });
-    expect(buttons[1]).toBeDisabled();
-    expect(buttons[0]!.closest("a")).toBeNull();
-    await userEvent.click(buttons[0]!);
+    const addButton = screen.getByRole("button", { name: "Add to Cart: Handmade Candle" });
+    expect(screen.getByRole("button", { name: "Add to Cart: Unavailable" })).toBeDisabled();
+    expect(addButton.closest("a")).toBeNull();
+    await userEvent.click(addButton);
     expect(addToCart).toHaveBeenCalledWith("candle", 1);
-    await userEvent.click(screen.getAllByRole("button", { name: "Save product" })[0]!);
+    expect(addButton).toHaveAccessibleName("Added: Handmade Candle");
+    await userEvent.click(screen.getByRole("button", { name: "Save product: Handmade Candle" }));
     expect(toggleSaved).toHaveBeenCalledWith("candle");
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["en", en, "Save product: Handmade Candle", "Remove from saved products: Handmade Candle", "Add to Cart: Handmade Candle"],
+    ["bg", bg, "Запази продукта: Handmade Candle", "Премахни от запазените продукти: Handmade Candle", "Добави в кошницата: Handmade Candle"],
+  ] as const)("names card actions and saved state in %s", (locale, messages, saveName, removeName, addName) => {
+    const card = <NextIntlClientProvider locale={locale} messages={messages}>
+      <ProductCard product={product} />
+    </NextIntlClientProvider>;
+    const { rerender } = render(card);
+    expect(screen.getByRole("button", { name: saveName })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: addName })).toBeEnabled();
+    isSaved.mockReturnValue(true);
+    rerender(<NextIntlClientProvider locale={locale} messages={messages}>
+      <ProductCard product={product} />
+    </NextIntlClientProvider>);
+    expect(screen.getByRole("button", { name: removeName })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("keeps the regular presentation for shared cards with no view prop", () => {

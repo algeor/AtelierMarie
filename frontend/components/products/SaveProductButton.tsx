@@ -7,12 +7,14 @@ import { cn } from "@/lib/utils";
 
 interface SaveProductButtonProps {
   productId: string;
+  productName?: string;
   className?: string;
   variant?: "floating" | "inline";
 }
 
 export function SaveProductButton({
   productId,
+  productName,
   className,
   variant = "floating",
 }: SaveProductButtonProps) {
@@ -23,6 +25,9 @@ export function SaveProductButton({
 
   const { isSaved, toggleSaved } = savedProducts;
   const saved = isSaved(productId);
+  const label = productName
+    ? t(saved ? "removeNamedSavedProduct" : "saveNamedProduct", { name: productName })
+    : t(saved ? "removeSavedProduct" : "saveProduct");
 
   async function handleClick() {
     if (isPending) return;
@@ -40,12 +45,12 @@ export function SaveProductButton({
       onClick={handleClick}
       disabled={isPending}
       aria-pressed={saved}
-      aria-label={saved ? t("removeSavedProduct") : t("saveProduct")}
-      title={saved ? t("removeSavedProduct") : t("saveProduct")}
+      aria-label={label}
+      title={label}
       className={cn(
-        "inline-flex items-center justify-center rounded-full border transition-all duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-70",
+        "inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border transition-all duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-70",
         variant === "floating"
-          ? "h-10 w-10 border-border/35 bg-page/90 text-text shadow-lg shadow-text/10 backdrop-blur-md hover:-translate-y-0.5 hover:bg-surface"
+          ? "h-11 w-11 border-border/35 bg-page/90 text-text shadow-lg shadow-text/10 backdrop-blur-md hover:-translate-y-0.5 hover:bg-surface"
           : "h-11 gap-2 border-border/40 bg-surface/60 px-4 text-sm font-medium text-text hover:bg-surface",
         saved && "border-accent/40 bg-accent-soft/55 text-accent",
         className,

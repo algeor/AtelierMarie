@@ -92,6 +92,7 @@ export function ProductCard({
       </Link>
       <SaveProductButton
         productId={product.id}
+        productName={product.name}
         className={cn(
           "absolute right-3 top-3 z-10",
           view === "compact" && "right-2 top-2",
@@ -104,9 +105,13 @@ export function ProductCard({
       )}>
         <AddToCartButton
           productId={product.id}
+          productName={product.name}
           canOrder={product.can_order}
           availableNow={product.available_now}
-          className={view === "grid" ? "w-full text-sm" : "h-auto min-h-11 w-full whitespace-normal px-2 py-2 text-sm sm:w-full"}
+          className={cn(
+            "h-auto min-h-11 w-full whitespace-normal py-2 text-sm",
+            view !== "grid" && "px-2 sm:w-full",
+          )}
         />
       </div>
     </div>
