@@ -1,6 +1,6 @@
 # Database Schema Guide
 
-This is the human map. For exact columns, use `docs/DATABASE_SCHEMA.md` and `app/database.py`.
+This is the human map. For exact columns, use `technical_documentation/database/DATABASE_SCHEMA.md` and `app/database.py`.
 
 ## Storage Rules
 
@@ -151,4 +151,3 @@ Be extra careful with:
 - `cart_items`: session cart and quantity limits.
 - `order_emails`: idempotent sending and audit.
 - `sessions`: auth/cart continuity.
-

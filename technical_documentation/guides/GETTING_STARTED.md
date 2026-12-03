@@ -10,7 +10,8 @@ Quick 5-minute local setup for new developers.
 - **make** (run `make --version`)
 - **Git** (run `git --version`)
 - **Optional:** `ffmpeg` + `ffprobe` (for video work)
-- **Postgres 14+** (for real mode; local dev uses in-memory mock by default)
+- **Postgres** for the backend (Docker Compose provides Postgres 16). Frontend mock mode needs no database.
+- **Docker with Compose** for the local database commands below, or an existing Postgres database configured through `DATABASE_URL`.
 
 ## Setup (5 minutes)
 
@@ -23,12 +24,18 @@ make setup
 # 2. Copy env files
 cp .env.example .env
 cp frontend/.env.local.example frontend/.env.local
+cp .env.docker.example .env.docker
+# Configure the copied env files before starting services
 
-# 3. Start backend (Terminal 1)
+# 3. Start local Postgres and apply migrations
+make db-up
+make db-migrate
+
+# 4. Start backend (Terminal 1)
 make dev-backend
 # Backend ready at http://localhost:8000
 
-# 4. Start frontend (Terminal 2)
+# 5. Start frontend (Terminal 2)
 make dev-frontend
 # Frontend ready at http://localhost:3000
 ```
@@ -48,7 +55,7 @@ open http://localhost:3000/en
 | Backend docs | `http://localhost:8000/v1/docs` | Swagger UI (auto-generated) |
 | Frontend mock API | `NEXT_PUBLIC_USE_MOCK_API=true` | Default, no backend needed |
 | Frontend real API | `NEXT_PUBLIC_API_URL=http://localhost:8000` | Needs running backend |
-| Database | `postgresql://atelier:atelier@localhost:5432/atelier_marie` | Postgres (optional for mock mode) |
+| Database | `<your-postgres-url>` | Postgres (optional for mock mode) |
 
 ## Frontend Modes
 
@@ -92,16 +99,16 @@ make format                # Auto-format code
 ## Next Steps
 
 **New developer?**
-→ Read `guides/DEVELOPER_WORKFLOWS.md` for common patterns
+→ Read [Developer workflows](DEVELOPER_WORKFLOWS.md) for common patterns
 
 **Understanding the system?**
-→ Read `architecture/SYSTEM_DESIGN.md`
+→ Read [System design](../architecture/SYSTEM_DESIGN.md)
 
 **Need API details?**
-→ Check `api/ENDPOINTS.md`
+→ Check the [API reference](../api/API.md)
 
 **Stuck?**
-→ See `operations/TROUBLESHOOTING.md`
+→ See [Troubleshooting](../operations/02-troubleshooting.md)
 
 ## Troubleshooting
 
@@ -124,4 +131,4 @@ kill -9 <PID>
 - Set `ADMIN_API_KEY=dev-key` in `.env`
 - Restart backend: `make dev-backend`
 
-See `operations/TROUBLESHOOTING.md` for more issues.
+See `technical_documentation/operations/02-troubleshooting.md` for more issues.

@@ -7,6 +7,7 @@ Luxury handcrafted candle e-commerce platform.
 - **Node.js** 18+ (tested with 24.x)
 - **Python** 3.11+
 - **npm** (comes with Node.js)
+- **Docker with Compose** for the local Postgres commands, or an existing Postgres database
 
 ## Project Structure
 
@@ -61,13 +62,17 @@ By default, `NEXT_PUBLIC_USE_MOCK_API=true` — the app uses mock data and **doe
 ### Backend (FastAPI)
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+make setup-backend
+cp .env.example .env
+cp .env.docker.example .env.docker
+make db-up
+make db-migrate
+make dev-backend
 ```
 
 The API runs at [http://localhost:8000](http://localhost:8000).
+The backend uses Postgres; the commands above start the local database and apply
+its migrations. Configure `.env` and `.env.docker` before running them.
 
 ### With Docker (backend + frontend)
 
@@ -127,12 +132,11 @@ npm run lint       # ESLint
 ### Backend
 
 ```bash
-source .venv/bin/activate
-uvicorn app.main:app --reload --port 8000   # Dev server
-pytest                                       # Run tests
-pytest --cov=app --cov-report=term-missing   # Tests + coverage
-ruff check .                                 # Lint
-ruff format .                                # Format
+make dev-backend       # Dev server
+make test-backend      # Run tests
+make test-backend-cov  # Tests + coverage
+make lint-backend      # Lint
+make format           # Format Python
 ```
 
 ## Running Frontend Without Backend
@@ -147,7 +151,7 @@ Mock data provides 4 sample products across categories (Floral, Woody, Fresh, Go
 
 ## Connecting Frontend to Backend
 
-1. Start the backend: `uvicorn app.main:app --reload --port 8000`
+1. Start the backend: `make dev-backend` (after database setup above)
 2. Set `NEXT_PUBLIC_USE_MOCK_API=false` in `frontend/.env.local`
 3. Restart the frontend dev server
 4. The frontend now fetches from the real API at `NEXT_PUBLIC_API_URL`

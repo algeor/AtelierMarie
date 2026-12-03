@@ -2,8 +2,8 @@
 
 > Complete endpoint reference for Layer 1 (Production E-Commerce). Layer 2 (analytics) endpoints documented in separate section. All times are UTC; prices in EUR cents unless otherwise noted.
 
-**Base URL:** `/v1`  
-**Authentication:** Session cookie (UUID) OR JWT Bearer token for admin API key  
+**Base URL:** `/v1`
+**Authentication:** Session cookie (UUID) OR JWT Bearer token for admin API key
 **Response envelope:** All responses are JSON; errors use standard `{"error": {"code": "...", "message": "..."}}` format.
 
 ---
@@ -324,7 +324,7 @@ Content-Type: application/json
   "order_id": "ord-uuid-12345",
   "order_number": "AM-K9X2P7",
   "checkout_session_id": "cs_test_...",
-  "client_secret": "pi_1234_secret_...",
+  "client_secret": "<client secret returned by Stripe>",
   "checkout_url": "https://checkout.stripe.com/..."
 }
 ```

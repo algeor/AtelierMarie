@@ -1,5 +1,8 @@
 # Technical Documentation Index
 
+> Historical documentation record from 2026-08-08. Paths were updated during the 2026-12-03 cleanup. Use the [documentation home](../README.md) and [complete file map](../FILE_MAP.md) for current navigation.
+
+
 **Last updated:** 2026-08-08
 **Total content:** 2,150 lines across 4 main docs + 1 index
 
@@ -8,31 +11,31 @@
 ## Quick Navigation
 
 ### I'm New. Where Do I Start?
-→ **[ONBOARDING.md](ONBOARDING.md)** (Start Here section)
+→ **[ONBOARDING.md](../guides/ONBOARDING.md)** (Start Here section)
 
 ### I Need to Add a Feature
-→ **[ONBOARDING.md](ONBOARDING.md)** (Development Workflows section)
+→ **[ONBOARDING.md](../guides/ONBOARDING.md)** (Development Workflows section)
 
 ### I Need to Fix a Bug
-→ **[ONBOARDING.md](ONBOARDING.md)** (Workflow: Fix a Bug)
+→ **[ONBOARDING.md](../guides/ONBOARDING.md)** (Workflow: Fix a Bug)
 
 ### What API Endpoints Exist?
-→ **[API.md](API.md)** (complete reference)
+→ **[API.md](../api/API.md)** (complete reference)
 
 ### What Does the Database Look Like?
-→ **[DATABASE_SCHEMA.md](DATABASE_SCHEMA.md)** (all tables + constraints)
+→ **[DATABASE_SCHEMA.md](../database/DATABASE_SCHEMA.md)** (all tables + constraints)
 
 ### How Does Checkout Work?
-→ **[ARCHITECTURE.md](ARCHITECTURE.md)** (Layer 1 → Checkout Data Flow)
+→ **[ARCHITECTURE.md](../architecture/ARCHITECTURE.md)** (Layer 1 → Checkout Data Flow)
 
 ### Why Is Money Stored as Cents?
-→ **[DATABASE_SCHEMA.md](DATABASE_SCHEMA.md)** (Storage Rules)
+→ **[DATABASE_SCHEMA.md](../database/DATABASE_SCHEMA.md)** (Storage Rules)
 
 ### What Are the Project Rules?
 → **[CLAUDE.md](../../CLAUDE.md)** (local; Coding Standards section)
 
 ### I'm Debugging Stripe Payments
-→ **[ONBOARDING.md](ONBOARDING.md)** (Workflow: Debug Stripe Payment Issue)
+→ **[ONBOARDING.md](../guides/ONBOARDING.md)** (Workflow: Debug Stripe Payment Issue)
 
 ---
 
@@ -280,12 +283,12 @@ Documented in ARCHITECTURE.md + API.md (Add to Cart → 409 Conflict)
 
 Use this when updating docs:
 
-- [ ] New endpoint added to code? Update `docs/API.md` + `ARCHITECTURE.md` if it changes the system picture
-- [ ] New table added? Update `docs/DATABASE_SCHEMA.md` + mention in `ARCHITECTURE.md` if it's part of a feature
+- [ ] New endpoint added to code? Update `technical_documentation/api/API.md` + `ARCHITECTURE.md` if it changes the system picture
+- [ ] New table added? Update `technical_documentation/database/DATABASE_SCHEMA.md` + mention in `ARCHITECTURE.md` if it's part of a feature
 - [ ] New workflow discovered? Add to `ONBOARDING.md` "Development Workflows"
 - [ ] Architecture decision made? Document in `ARCHITECTURE.md` + brief rationale in `CLAUDE.md` if it's a code rule
-- [ ] Error code changed? Update `docs/API.md` "Error Handling"
-- [ ] Rate limit changed? Update `docs/API.md` "Rate Limiting"
+- [ ] Error code changed? Update `technical_documentation/api/API.md` "Error Handling"
+- [ ] Rate limit changed? Update `technical_documentation/api/API.md` "Rate Limiting"
 - [ ] Storage rule violated in new code? Blocker — fix before commit (see CLAUDE.md rules)
 
 ---

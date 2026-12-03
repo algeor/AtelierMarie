@@ -9,15 +9,15 @@ that exist now over older archived plans/specs.
 
 Use these facts as the source of truth for local development:
 
-- **Backend:** FastAPI on `http://localhost:8000` (uvicorn with 2 workers + reload)
+- **Backend:** FastAPI on `http://localhost:8000` (`make dev-backend` uses uvicorn with reload)
 - **Backend docs:** `http://localhost:8000/v1/docs` (auto-generated Swagger UI)
 - **Frontend:** Next.js on `http://localhost:3000` (App Router, hot reload)
 - **Storefront URLs:** Locale-prefixed `/en/products`, `/bg/products`; `/` redirects to browser language or EN
 - **Frontend mock mode:** `NEXT_PUBLIC_USE_MOCK_API=true` (default for UI development, no backend needed)
 - **Frontend real mode:** `NEXT_PUBLIC_USE_MOCK_API=false` + `NEXT_PUBLIC_API_URL=http://localhost:8000` (integration testing)
 - **Dependencies:** Python from `pyproject.toml`, npm from `package.json`; no `requirements.txt`
-- **Database:** Postgres (configure `DATABASE_URL` with your local credentials; host `localhost:5432`, database `atelier_marie`)
-- **Key files:** `CLAUDE.md` (project rules), `docs/ARCHITECTURE.md` (system design), `docs/DATABASE_SCHEMA.md` (data model)
+- **Database:** Postgres (local dev assumes `<your-postgres-url>`)
+- **Key files:** `CLAUDE.md` (project rules), `technical_documentation/architecture/ARCHITECTURE.md` (system design), `technical_documentation/database/DATABASE_SCHEMA.md` (data model)
 
 ## Prerequisites
 
@@ -28,6 +28,7 @@ Install these before setup:
 - npm.
 - make.
 - Git.
+- Docker with Compose for the local Postgres commands, or an existing Postgres database.
 - Optional: `ffmpeg` and `ffprobe` for product video upload/transcode work.
 
 ## First Setup
@@ -38,6 +39,7 @@ Run from the repo root:
 make setup
 cp .env.example .env
 cp frontend/.env.local.example frontend/.env.local
+cp .env.docker.example .env.docker
 ```
 
 What this does:
@@ -50,6 +52,16 @@ What this does:
 Use Makefile targets or `.venv/bin/...` commands. You do not need to activate the venv.
 
 ## Run Locally
+
+Start the local Postgres database and apply migrations before starting the backend:
+
+```bash
+make db-up
+make db-migrate
+```
+
+Set `DATABASE_URL` in `.env` instead if you use an existing Postgres database.
+The frontend can run independently in mock mode.
 
 Terminal 1:
 
@@ -227,7 +239,7 @@ Backend settings live in `app/config.py` and load from `.env`.
 Important local backend variables:
 
 - `ENVIRONMENT=development` keeps local cookies HTTP-compatible.
-- `DATABASE_URL` points at the local Postgres DB; set it using your local database credentials.
+- `DATABASE_URL=<your-postgres-url>` points at the local Postgres DB.
 - `JWT_SECRET=change-me-in-production` is acceptable only for local work.
 - `ADMIN_API_KEY=` disables API-key admin access until set.
 - `CORS_ORIGINS=["http://localhost:3000"]` allows the local frontend.
@@ -262,7 +274,7 @@ Important local backend variables:
   - Demo: `https://demo.econt.com/ee/services/Shipments/LabelService.createLabel.json`
   - Prod: `https://ee.econt.com/services/Shipments/LabelService.createLabel.json` (the `config.py` default — omit the override in prod, or set it explicitly).
 
-Speedy admin operations are documented in `docs/speedy-admin-operations.md`.
+Speedy admin operations are documented in `technical_documentation/operations/speedy-admin-operations.md`.
 
 Important frontend variables:
 
@@ -401,14 +413,14 @@ make test-chrome-stack
 2. **Check `.env`:** Ensure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `STRIPE_PUBLISHABLE_KEY` are set
 3. **Add logs:** Temporarily add `print()` or structured logging in `payment_service.py`
 4. **Trigger:** Create an order with card payment locally; watch the backend logs
-5. **Inspect:** Check `stripe_events` table for webhook records: `psql "$DATABASE_URL" -c "SELECT * FROM stripe_events ORDER BY received_at DESC LIMIT 5;"`
+5. **Inspect:** Check `stripe_events` table for webhook records: `.venv/bin/psql <your-postgres-url> -c "SELECT * FROM stripe_events ORDER BY received_at DESC LIMIT 5;"`
 
 ### Workflow: Test Courier (Speedy/Econt) Functionality
 
 1. **Credentials:** Ensure `SPEEDY_API_USERNAME`, `SPEEDY_API_PASSWORD`, `SPEEDY_CLIENT_ID` or `ECONT_API_USERNAME`, `ECONT_API_PASSWORD` are set in `.env`
 2. **Health check:** Go to `/admin/delivery/speedy` or `/admin/delivery/econt` in the browser; click "Check Connection"
 3. **Live testing:** Create an order with the desired courier; the quote should reflect live pricing
-4. **Debugging:** Check `order_courier_events` table for failed requests: `psql "$DATABASE_URL" -c "SELECT * FROM order_courier_events ORDER BY created_at DESC LIMIT 10;"`
+4. **Debugging:** Check `order_courier_events` table for failed requests: `.venv/bin/psql <your-postgres-url> -c "SELECT * FROM order_courier_events ORDER BY created_at DESC LIMIT 10;"`
 
 ### Workflow: Add a Test
 
@@ -469,7 +481,7 @@ Example route:
 
 ## Architecture Decision Records
 
-**ADHD-friendly summary of key design choices — read `docs/ARCHITECTURE.md` for full rationale:**
+**ADHD-friendly summary of key design choices — read `technical_documentation/architecture/ARCHITECTURE.md` for full rationale:**
 
 | Decision | Why |
 |----------|-----|

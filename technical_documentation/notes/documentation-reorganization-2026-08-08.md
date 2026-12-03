@@ -1,5 +1,8 @@
 # Documentation Reorganization Summary
 
+> Historical documentation record from 2026-08-08. Paths were updated during the 2026-12-03 cleanup. Use the [documentation home](../README.md) and [complete file map](../FILE_MAP.md) for current navigation.
+
+
 **Date:** 2026-08-08
 **Status:** ✅ Complete
 
@@ -56,10 +59,10 @@ technical_documentation/
 → `architecture/SYSTEM_DESIGN.md`
 
 **API question?**
-→ `docs/API.md` (endpoints) + `api/AUTHENTICATION.md` (auth)
+→ `technical_documentation/api/API.md` (endpoints) + `api/AUTHENTICATION.md` (auth)
 
 **Database question?**
-→ `docs/DATABASE_SCHEMA.md`
+→ `technical_documentation/database/DATABASE_SCHEMA.md`
 
 **Something is broken?**
 → `operations/02-troubleshooting.md`
@@ -83,11 +86,11 @@ technical_documentation/
 ## Integration with Existing Docs
 
 The `docs/` folder (previously at `AtelierMarie/docs/`) now contains:
-- `docs/API.md` — 60+ endpoints with examples
-- `docs/ARCHITECTURE.md` — Enhanced system design
-- `docs/DATABASE_SCHEMA.md` — Full schema reference
-- `docs/ONBOARDING.md` — Comprehensive onboarding
-- `docs/test-plans/` — Feature-specific test scenarios
+- `technical_documentation/api/API.md` — 60+ endpoints with examples
+- `technical_documentation/architecture/ARCHITECTURE.md` — Enhanced system design
+- `technical_documentation/database/DATABASE_SCHEMA.md` — Full schema reference
+- `technical_documentation/guides/ONBOARDING.md` — Comprehensive onboarding
+- `technical_documentation/testing/test-plans/` — Feature-specific test scenarios
 - Original notes, research, and exploration docs
 
 This provides both:
@@ -104,8 +107,8 @@ This provides both:
 - Operations → `operations/` or `deploy/`
 
 **Keep in sync:**
-- New endpoint? Update `docs/API.md` + link from appropriate `domains/*`
-- New table? Update `docs/DATABASE_SCHEMA.md` + link from `architecture/04-database-schema-guide.md`
+- New endpoint? Update `technical_documentation/api/API.md` + link from appropriate `domains/*`
+- New table? Update `technical_documentation/database/DATABASE_SCHEMA.md` + link from `architecture/04-database-schema-guide.md`
 - New workflow? Add to `guides/DEVELOPER_WORKFLOWS.md`
 
 ## Metrics

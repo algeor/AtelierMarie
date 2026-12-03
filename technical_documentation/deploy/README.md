@@ -93,7 +93,7 @@ configuration health reports live keys and a webhook secret.
 
 Before enabling live card payments, verify local webhook handling with Stripe CLI
 and repeat the same flow against the production webhook endpoint after deployment.
-The local verification command record is in `docs/test-plans/payment-integration.md`.
+The local verification command record is in `technical_documentation/testing/test-plans/payment-integration.md`.
 
 ### Memory headroom
 

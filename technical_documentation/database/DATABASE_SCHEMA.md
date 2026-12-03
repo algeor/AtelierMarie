@@ -26,7 +26,7 @@ Verification used:
 ## Storage Rules
 
 - Main app database: Postgres, addressed by `DATABASE_URL`
-  (default `postgresql://atelier:atelier@localhost:5432/atelier_marie`).
+  (default `<your-postgres-url>`).
 - Foreign keys are always enforced in Postgres — no per-connection PRAGMA.
   Pooled connections run with `TimeZone=UTC` and `autocommit=False`.
 - Timestamps are `timestamptz`, default `CURRENT_TIMESTAMP`; services and the

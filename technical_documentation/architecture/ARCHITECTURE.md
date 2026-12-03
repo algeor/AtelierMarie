@@ -123,7 +123,7 @@ The system is split into two strict layers:
 
 ### Postgres Schema (System of Record)
 
-**Full schema reference:** `docs/DATABASE_SCHEMA.md` contains detailed table definitions, foreign keys, indexes, and constraints.
+**Full schema reference:** `technical_documentation/database/DATABASE_SCHEMA.md` contains detailed table definitions, foreign keys, indexes, and constraints.
 
 **Key tables:**
 ```
@@ -209,7 +209,7 @@ Login is an OVERLAY, not a prerequisite.
 
 ### Complete API Reference
 
-For exhaustive endpoint definitions, see `docs/API.md`.
+For exhaustive endpoint definitions, see `technical_documentation/api/API.md`.
 
 **Products & Catalog:**
 | Method | Endpoint | Auth | Description |

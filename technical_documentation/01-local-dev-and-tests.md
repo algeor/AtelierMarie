@@ -6,11 +6,24 @@ This is the short version. Use `make` unless you need one specific command.
 
 ```bash
 make setup
+cp .env.example .env
+cp frontend/.env.local.example frontend/.env.local
+cp .env.docker.example .env.docker
 ```
 
 This installs backend and frontend dependencies.
 
 ## Run The App
+
+For the backend, start local Postgres and apply migrations first:
+
+```bash
+make db-up
+make db-migrate
+```
+
+Use an existing Postgres database by configuring `DATABASE_URL` in `.env` instead.
+Frontend mock mode needs no backend or database.
 
 Backend:
 
@@ -52,7 +65,7 @@ Copy `.env.example` to `.env` when needed.
 
 Important settings:
 
-- `DATABASE_URL`: Postgres connection string. Defaults to `postgresql://atelier:atelier@localhost:5432/atelier_marie`.
+- `DATABASE_URL`: Postgres connection string. Defaults to `<your-postgres-url>`.
 - `ADMIN_API_KEY`: admin API key, required in production.
 - `JWT_SECRET`: must not be the dev default in production.
 - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`: card payments.

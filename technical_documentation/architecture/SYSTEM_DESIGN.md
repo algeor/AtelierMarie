@@ -187,7 +187,7 @@ Why JSONL?
 | Admin | 18+ | Dashboard, orders, taxonomy, content, analytics |
 | System | 3 | Health check, consent, events |
 
-Full reference: `api/ENDPOINTS.md`
+Full reference: `technical_documentation/api/API.md`
 
 ---
 
@@ -248,6 +248,6 @@ Oracle Cloud Free Tier (4 vCPU, 24GB RAM)
 
 ## See Also
 
-- **Database schema:** `database/SCHEMA.md`
-- **API reference:** `api/ENDPOINTS.md`
+- **Database schema:** `technical_documentation/database/DATABASE_SCHEMA.md`
+- **API reference:** `technical_documentation/api/API.md`
 - **Design decisions:** `architecture/DECISIONS.md`
