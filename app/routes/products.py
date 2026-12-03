@@ -98,17 +98,6 @@ async def list_products(
             sort=sort,
         )
 
-        # Price sorts are handled inside the service over effective price across
-        # all matches. Name/newest sorts still order the returned page here
-        # (search returns relevance-ordered results otherwise).
-        if sort in ("name", "newest"):
-            sort_key_map = {
-                "name": lambda p: p.get("name", ""),
-                "newest": lambda p: p.get("created_at", ""),
-            }
-            reverse = sort == "newest"
-            products.sort(key=sort_key_map[sort], reverse=reverse)
-
         # Accurate total across all matches so pagination works on the search path.
         total = product_service.count_search_products(
             q,

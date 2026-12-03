@@ -170,7 +170,7 @@ export default async function HomePage({ params }: { params: Promise<{ locale: L
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: "home" });
   const [{ products }, siteMedia, home] = await Promise.all([
-    getProducts(1, 100, locale).catch(() => ({
+    getProducts(1, 100, locale, { sort: "newest" }).catch(() => ({
       products: [],
       total: 0,
       page: 1,

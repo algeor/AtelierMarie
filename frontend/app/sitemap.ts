@@ -31,7 +31,7 @@ const LOCALIZED_ROUTES = [
 
 async function getProductRoutes(locale: Locale) {
   try {
-    const { products } = await getProducts(1, 100, locale, { in_stock: true });
+    const { products } = await getProducts(1, 100, locale, { in_stock: true, sort: "newest" });
     return products
       .filter((product) => product.is_active)
       .map((product) => ({

@@ -826,6 +826,9 @@ function toPublicProduct(product: MockProduct, locale = "en"): ProductResponse {
   const availableNow = product.stock > 0;
   return {
     ...pub,
+    product_type_name: mockTermName("product-types", product.product_type, locale) ?? product.product_type,
+    category_name: mockTermName("categories", product.category, locale),
+    labels: product.labels.map((label) => ({ ...label, name: mockTermName("labels", label.slug, locale) ?? label.slug })),
     can_order: canOrder,
     available_now: availableNow,
     availability_status: availableNow ? "in_stock" : "crafted_later",
@@ -1600,6 +1603,7 @@ const MOCK_TAXONOMY: Record<TaxonomyKind, MockTerm[]> = {
   "product-types": [
     mockTerm("candles", "Candles", "Свещи", 0),
     mockTerm("boxes", "Boxes", "Кутии", 1),
+    mockTerm("souvenirs", "Souvenirs", "Сувенири", 2),
   ],
   categories: [
     mockTerm("small", "Small", "Малка", 0),
@@ -2127,7 +2131,7 @@ export async function getProducts(
   if (limit > 100)
     mockError("VALIDATION_ERROR", "Limit exceeds maximum of 100");
   const search = query.q?.trim().toLowerCase();
-  let active = MOCK_PRODUCTS.filter((p) => p.is_active);
+  let active = MOCK_PRODUCTS.filter((p) => p.is_active).map((product) => toPublicProduct(product, _locale));
   if (query.product_type) {
     active = active.filter((p) => p.product_type === query.product_type);
   }
@@ -2148,27 +2152,41 @@ export async function getProducts(
     );
   }
 
-  active = [...active];
+  const byId = (a: ProductResponse, b: ProductResponse) => a.id.localeCompare(b.id);
+  const byNewest = (a: ProductResponse, b: ProductResponse) =>
+    b.created_at.localeCompare(a.created_at) || byId(a, b);
+  const types = new Map(MOCK_TAXONOMY["product-types"].map((term) => [term.slug, term]));
   switch (query.sort) {
     case "price_asc":
-      active.sort((a, b) => a.effective_price_cents - b.effective_price_cents);
+      active.sort((a, b) => a.effective_price_cents - b.effective_price_cents || byId(a, b));
       break;
     case "price_desc":
-      active.sort((a, b) => b.effective_price_cents - a.effective_price_cents);
+      active.sort((a, b) => b.effective_price_cents - a.effective_price_cents || byId(a, b));
       break;
     case "name":
-      active.sort((a, b) => a.name.localeCompare(b.name));
+      active.sort((a, b) => a.name.localeCompare(b.name, _locale) || byId(a, b));
       break;
     case "newest":
+      active.sort(byNewest);
+      break;
     default:
-      active.sort((a, b) => b.created_at.localeCompare(a.created_at));
+      active.sort((a, b) => {
+        if (search) return byNewest(a, b);
+        const aType = types.get(a.product_type);
+        const bType = types.get(b.product_type);
+        const activeTypeOrder = Number(!aType?.is_active) - Number(!bType?.is_active);
+        const priorityOrder = aType?.is_active && bType?.is_active
+          ? aType.sort_order - bType.sort_order : 0;
+        return activeTypeOrder || priorityOrder
+          || a.product_type.localeCompare(b.product_type) || byNewest(a, b);
+      });
       break;
   }
 
   const start = (page - 1) * limit;
   const slice = active.slice(start, start + limit);
   return {
-    products: slice.map((product) => toPublicProduct(product, _locale)),
+    products: slice,
     total: active.length,
     page,
     limit,
@@ -4028,10 +4046,10 @@ export async function getAdminProduct(
   return toAdminProduct(product);
 }
 
-function mockTermName(kind: TaxonomyKind, slug: string | null): string | null {
+function mockTermName(kind: TaxonomyKind, slug: string | null, locale = "en"): string | null {
   if (!slug) return null;
   const term = MOCK_TAXONOMY[kind].find((t) => t.slug === slug);
-  return term ? term.name_en : slug;
+  return term ? localizedName(term, locale) : slug;
 }
 
 function mockLabelRefs(

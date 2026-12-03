@@ -141,18 +141,20 @@ export function TaxonomyManager({ kind }: TaxonomyManagerProps) {
     setIsReordering(true);
     setError(null);
     try {
-      // If both share a sort_order, synthesize a gap so the swap is observable.
-      const aOrder = a.sort_order;
-      const bOrder = b.sort_order === a.sort_order ? a.sort_order + direction : b.sort_order;
-      // Apply both updates, then refresh once (avoids the transient mid-swap
-      // state a per-call refresh would render).
-      await updateTaxonomyTerm(kind, a.slug, { sort_order: bOrder });
-      await updateTaxonomyTerm(kind, b.slug, { sort_order: aOrder });
+      const reordered = [...terms];
+      [reordered[index], reordered[other]] = [b, a];
+      // Normalize the full order so tied priorities cannot displace a third type.
+      // Refresh after all writes, including after a partial failure.
+      for (const [sortOrder, term] of reordered.entries()) {
+        if (term.sort_order !== sortOrder) {
+          await updateTaxonomyTerm(kind, term.slug, { sort_order: sortOrder });
+        }
+      }
       await refresh();
       showSaved();
     } catch (err) {
-      setError(err instanceof ApiError ? getLocalizedError(err.code) : t("taxonomy.saveError"));
       await refresh(); // resync after a partial failure
+      setError(err instanceof ApiError ? getLocalizedError(err.code) : t("taxonomy.saveError"));
     } finally {
       setIsReordering(false);
     }
@@ -181,7 +183,7 @@ export function TaxonomyManager({ kind }: TaxonomyManagerProps) {
   return (
     <div className="space-y-6">
       {error && (
-        <div className="rounded-brand border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div role="alert" className="rounded-brand border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {error}
         </div>
       )}
@@ -217,6 +219,10 @@ export function TaxonomyManager({ kind }: TaxonomyManagerProps) {
           {t("taxonomy.add")}
         </Button>
       </div>
+
+      {kind === "product-types" && (
+        <p className="text-sm text-soft-brown">{t("taxonomy.shopOrderHelp")}</p>
+      )}
 
       {/* Term list */}
       {terms.length === 0 ? (
@@ -318,6 +324,7 @@ export function TaxonomyManager({ kind }: TaxonomyManagerProps) {
                           type="button"
                           variant="ghost"
                           onClick={() => handleReorder(index, -1)}
+                          aria-label={t("moveUp")}
                           disabled={index === 0 || isReordering}
                         >
                           ↑
@@ -326,6 +333,7 @@ export function TaxonomyManager({ kind }: TaxonomyManagerProps) {
                           type="button"
                           variant="ghost"
                           onClick={() => handleReorder(index, 1)}
+                          aria-label={t("moveDown")}
                           disabled={index === terms.length - 1 || isReordering}
                         >
                           ↓

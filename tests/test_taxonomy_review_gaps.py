@@ -60,9 +60,9 @@ class TestSlugDerivationThroughService:
 
 class TestProductTypeDeactivationGuard:
     def test_cannot_deactivate_last_active_product_type(self, app):
-        # Seeds ship two active types (candles, boxes). Retire one, then the
-        # remaining one must not be deactivatable.
-        taxonomy_service.update_term("product-types", "boxes", {"is_active": False})
+        for term in taxonomy_service.list_admin_terms("product-types"):
+            if term["slug"] != "candles":
+                taxonomy_service.update_term("product-types", term["slug"], {"is_active": False})
         with pytest.raises(TaxonomyValidationError):
             taxonomy_service.update_term("product-types", "candles", {"is_active": False})
 

@@ -29,7 +29,7 @@ class TestSeedTermsPresent:
         cats = {r["slug"]: r for r in db.execute("SELECT * FROM product_categories").fetchall()}
         labels = {r["slug"]: r for r in db.execute("SELECT * FROM product_labels").fetchall()}
 
-        assert {"candles", "boxes"}.issubset(types)
+        assert {"candles", "boxes", "souvenirs"}.issubset(types)
         assert {"small", "medium", "premium"}.issubset(cats)
         assert {
             "floral",

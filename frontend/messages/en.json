@@ -379,7 +379,14 @@
     "searchLabel": "Search products",
     "searchPlaceholder": "Search products…",
     "sortLabel": "Sort products",
-    "sortRelevance": "Featured",
+    "sortShopOrder": "Shop order",
+    "sortRelevance": "Relevance",
+    "viewLabel": "Product view",
+    "views": {
+      "grid": "Grid",
+      "compact": "Compact grid",
+      "list": "List"
+    },
     "sortNewest": "Newest",
     "sortPriceAsc": "Price: low to high",
     "sortPriceDesc": "Price: high to low",
@@ -2421,6 +2428,7 @@
       "trackingRequired": "Tracking number is required"
     },
     "taxonomy": {
+      "shopOrderHelp": "This order controls how product types appear in the shop. Customers can still sort by price, newest or name.",
       "navLabel": "Taxonomy",
       "title": "Taxonomy",
       "subtitle": "Edit product types, categories, and labels.",

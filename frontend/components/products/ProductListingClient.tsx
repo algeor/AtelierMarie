@@ -21,6 +21,8 @@ import { cn } from "@/lib/utils";
 import { trackAnalytics } from "@/lib/analytics";
 import { ProductGrid } from "./ProductGrid";
 import { ProductCard } from "./ProductCard";
+import { ProductViewSwitcher } from "./ProductViewSwitcher";
+import { isProductView, PRODUCT_VIEW_STORAGE_KEY, type ProductView } from "./productView";
 
 interface ProductListingClientProps {
   products: ProductResponse[];
@@ -76,6 +78,25 @@ export function ProductListingClient({
   const [search, setSearch] = useState(filters.q ?? "");
   const [sort, setSort] = useState<ProductListSort | "">(filters.sort ?? "");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [view, setView] = useState<ProductView>("grid");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(PRODUCT_VIEW_STORAGE_KEY);
+      if (isProductView(saved)) setView(saved);
+    } catch {
+      // The view still works when browser storage is unavailable.
+    }
+  }, []);
+
+  function changeView(next: ProductView) {
+    setView(next);
+    try {
+      window.localStorage.setItem(PRODUCT_VIEW_STORAGE_KEY, next);
+    } catch {
+      // Retain the in-memory selection when persistence is unavailable.
+    }
+  }
   const [expandedProductType, setExpandedProductType] = useState<string | null>(
     filters.product_type ?? taxonomy.product_types[0]?.slug ?? null,
   );
@@ -312,7 +333,7 @@ export function ProductListingClient({
   const visibleLabels = taxonomy.labels;
 
   const sortOptions = [
-    { value: "", labelKey: "sortRelevance" },
+    { value: "", labelKey: filters.q?.trim() ? "sortRelevance" : "sortShopOrder" },
     { value: "newest", labelKey: "sortNewest" },
     { value: "price_asc", labelKey: "sortPriceAsc" },
     { value: "price_desc", labelKey: "sortPriceDesc" },
@@ -721,21 +742,25 @@ export function ProductListingClient({
             </div>
           )}
 
-          <div
-            aria-live="polite"
-            aria-busy={isPending}
-            role="status"
-            className="mb-6 text-sm text-muted"
-          >
-            {t("resultsSummary", { shown: products.length, total })}
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+            <div
+              aria-live="polite"
+              aria-busy={isPending}
+              role="status"
+              className="text-sm text-muted"
+            >
+              {t("resultsSummary", { shown: products.length, total })}
+            </div>
+            <ProductViewSwitcher value={view} onChange={changeView} />
           </div>
 
           {products.length > 0 ? (
-            <ProductGrid>
+            <ProductGrid view={view}>
               {products.map((product, index) => (
                 <ProductCard
                   key={product.id}
                   product={product}
+                  view={view}
                   index={(page - 1) * limit + index}
                   listingContext="products"
                   activeFilters={committedDiscoveryFilters}

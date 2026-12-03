@@ -7,11 +7,9 @@ export default function ProductsLoading() {
         {/* Heading skeleton */}
         <Skeleton className="h-10 w-64 mb-8" />
 
-        {/* Category filter skeleton */}
-        <div className="flex gap-2 mb-8">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-9 w-20 rounded-pill" />
-          ))}
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <Skeleton className="h-5 w-40" />
+          <Skeleton className="h-[54px] w-[150px] rounded-brand" />
         </div>
 
         {/* Product grid skeleton */}
