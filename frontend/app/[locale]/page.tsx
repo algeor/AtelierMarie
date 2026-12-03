@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { getHome, getProducts, getPublicSiteMedia } from "@/lib/api";
 import { getTranslations } from "next-intl/server";
 import { FeaturedProductsShowcase } from "@/components/products/FeaturedProductsShowcase";
@@ -157,12 +158,26 @@ function fallbackHomeSections(t: HomeTranslator): HomeSection[] {
   ];
 }
 
-export async function generateMetadata({ params }: { params: Promise<{ locale: Locale }> }) {
+export async function generateMetadata({ params }: { params: Promise<{ locale: Locale }> }): Promise<Metadata> {
   const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "home" });
+  const title = t("metaTitle");
+  const description = t("metaDescription");
+  const alternates = getLocalizedAlternates(locale, "");
   return {
-    title: "Atelier Marie | Luxury Handcrafted Candles",
-    description: SEO.siteDescription,
-    alternates: getLocalizedAlternates(locale, ""),
+    title: { absolute: title },
+    description,
+    alternates,
+    openGraph: {
+      type: "website",
+      siteName: SEO.brandName,
+      title,
+      description,
+      url: alternates.canonical,
+      locale,
+      alternateLocale: [locale === "en" ? "bg" : "en"],
+    },
+    twitter: { card: "summary_large_image", title, description },
   };
 }
 

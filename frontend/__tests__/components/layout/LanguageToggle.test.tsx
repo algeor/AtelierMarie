@@ -9,7 +9,8 @@
  * - Escape and click-outside close the menu
  * - 44px touch target and graceful backend failure preserved
  */
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 
 const mockReplace = vi.fn();
@@ -207,15 +208,14 @@ describe("LanguageToggle", () => {
   });
 
   describe("dismissing the menu", () => {
-    it("closes on Escape and returns focus to the trigger", () => {
+    it("closes on Escape and returns focus to the trigger", async () => {
+      const user = userEvent.setup();
       mockedUseLocale.mockReturnValue("en");
       render(<LanguageToggle />);
       openMenu();
       expect(screen.getByRole("menu")).toBeInTheDocument();
 
-      act(() => {
-        fireEvent.keyDown(document, { key: "Escape" });
-      });
+      await user.keyboard("{Escape}");
 
       expect(screen.queryByRole("menu")).not.toBeInTheDocument();
       expect(
@@ -237,6 +237,169 @@ describe("LanguageToggle", () => {
       fireEvent.mouseDown(screen.getByTestId("outside"));
 
       expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("keyboard navigation", () => {
+    beforeEach(() => {
+      mockedUseLocale.mockReturnValue("en");
+    });
+
+    it.each(["{Enter}", " ", "{ArrowDown}"])(
+      "opens on %s and focuses the first language",
+      async (key) => {
+        const user = userEvent.setup();
+        render(<LanguageToggle />);
+        await user.tab();
+        await user.keyboard(key);
+
+        expect(
+          screen.getByRole("menuitem", { name: /превключи на български/i }),
+        ).toHaveFocus();
+      },
+    );
+
+    it("opens on ArrowUp and focuses the last language", async () => {
+      const user = userEvent.setup();
+      render(<LanguageToggle />);
+      await user.tab();
+      await user.keyboard("{ArrowUp}");
+
+      expect(screen.getByRole("menuitem", { name: /switch to english/i })).toHaveFocus();
+    });
+
+    it("focuses the first language on click and wraps arrow navigation", async () => {
+      const user = userEvent.setup();
+      render(<LanguageToggle />);
+      await user.click(screen.getByRole("button", { name: /change language/i }));
+      const first = screen.getByRole("menuitem", { name: /превключи на български/i });
+      const last = screen.getByRole("menuitem", { name: /switch to english/i });
+
+      expect(first).toHaveFocus();
+      expect(first).toHaveAttribute("tabindex", "-1");
+      expect(last).toHaveAttribute("tabindex", "-1");
+      await user.keyboard("{ArrowUp}");
+      expect(last).toHaveFocus();
+      await user.keyboard("{ArrowDown}");
+      expect(first).toHaveFocus();
+      await user.keyboard("{ArrowDown}");
+      expect(last).toHaveFocus();
+      await user.keyboard("{ArrowDown}");
+      expect(first).toHaveFocus();
+      await user.keyboard("{End}");
+      expect(last).toHaveFocus();
+      await user.keyboard("{Home}");
+      expect(first).toHaveFocus();
+    });
+
+    it.each([false, true])(
+      "closes on Tab (shift=%s) and continues from the trigger",
+      async (shift) => {
+        const user = userEvent.setup();
+        render(
+          <>
+            <button>Before</button>
+            <LanguageToggle />
+            <button>After</button>
+          </>,
+        );
+        const trigger = screen.getByRole("button", { name: /change language/i });
+        await user.click(trigger);
+        await user.keyboard("{End}");
+        // user-event retains the removed menu item as its Tab origin. Dispatch
+        // keydown separately, then simulate native traversal from current focus.
+        expect(fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: shift })).toBe(true);
+        expect(trigger).toHaveFocus();
+        await user.tab({ shift });
+
+        expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: shift ? "Before" : "After" })).toHaveFocus();
+        expect(mockReplace).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(["{Enter}", " "])(
+      "selects a language on %s and preserves the query string",
+      async (key) => {
+        const user = userEvent.setup();
+        mockSearchParams = new URLSearchParams("source=faq&page=2");
+        render(<LanguageToggle />);
+        const trigger = screen.getByRole("button", { name: /change language/i });
+        await user.click(trigger);
+        await user.keyboard(key);
+
+        expect(mockReplace).toHaveBeenCalledExactlyOnceWith(
+          "/products?source=faq&page=2",
+          { locale: "bg" },
+        );
+        expect(document.cookie).toContain("NEXT_LOCALE=bg");
+        expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+        expect(trigger).toHaveFocus();
+      },
+    );
+
+    it("returns focus without navigating when the active locale is selected by keyboard", async () => {
+      const user = userEvent.setup();
+      render(<LanguageToggle />);
+      const trigger = screen.getByRole("button", { name: /change language/i });
+      await user.click(trigger);
+      await user.keyboard("{End}{Enter}");
+
+      expect(trigger).toHaveFocus();
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+      expect(mockReplace).not.toHaveBeenCalled();
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(document.cookie).toBe("");
+    });
+
+    it("preserves focus on an outside click target", async () => {
+      const user = userEvent.setup();
+      render(
+        <>
+          <LanguageToggle />
+          <button>Outside</button>
+        </>,
+      );
+      await user.click(screen.getByRole("button", { name: /change language/i }));
+      await user.click(screen.getByRole("button", { name: "Outside" }));
+
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Outside" })).toHaveFocus();
+    });
+
+    it("closes when focus moves outside programmatically", () => {
+      render(
+        <>
+          <LanguageToggle />
+          <button>Outside</button>
+        </>,
+      );
+      openMenu();
+      fireEvent.blur(screen.getByRole("menuitem", { name: /превключи на български/i }), {
+        relatedTarget: screen.getByRole("button", { name: "Outside" }),
+      });
+
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    });
+
+    it("gives multiple instances independent menu relationships", async () => {
+      const user = userEvent.setup();
+      render(
+        <>
+          <LanguageToggle />
+          <LanguageToggle />
+        </>,
+      );
+      const [first, second] = screen.getAllByRole("button", { name: /change language/i });
+      expect(first!.id).not.toBe(second!.id);
+      expect(first!.getAttribute("aria-controls")).not.toBe(second!.getAttribute("aria-controls"));
+
+      await user.click(first!);
+      expect(screen.getByRole("menu")).toHaveAttribute("id", first!.getAttribute("aria-controls"));
+      expect(screen.getByRole("menu")).toHaveAttribute("aria-labelledby", first!.id);
+      await user.click(second!);
+      expect(screen.getByRole("menu")).toHaveAttribute("id", second!.getAttribute("aria-controls"));
+      expect(screen.getByRole("menu")).toHaveAttribute("aria-labelledby", second!.id);
     });
   });
 
