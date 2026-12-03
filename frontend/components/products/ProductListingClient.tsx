@@ -782,7 +782,7 @@ export function ProductListingClient({
 
         <div>
           {/* Active filter chips */}
-          {chips.length > 0 && (
+          {hasActiveFilters && (
             <div className="mb-6 flex flex-wrap items-center gap-2">
               {chips.map((chip) => (
                 <button
@@ -796,15 +796,13 @@ export function ProductListingClient({
                   <span aria-hidden="true">x</span>
                 </button>
               ))}
-              {hasActiveFilters && (
-                <button
-                  type="button"
-                  onClick={clearAll}
-                  className="text-sm text-muted underline hover:text-text"
-                >
-                  {t("clearAll")}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={clearAll}
+                className="text-sm text-muted underline hover:text-text"
+              >
+                {t("clearAll")}
+              </button>
             </div>
           )}
 
@@ -841,6 +839,15 @@ export function ProductListingClient({
               <p className="text-lg text-muted">
                 {hasActiveFilters ? t("noMatch") : t("noProducts")}
               </p>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearAll}
+                  className="mt-4 text-sm text-muted underline hover:text-text"
+                >
+                  {t("clearAll")}
+                </button>
+              )}
             </div>
           )}
 

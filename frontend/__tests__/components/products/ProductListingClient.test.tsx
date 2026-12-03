@@ -8,12 +8,13 @@ import type { ProductListQuery, ProductResponse, TaxonomyResponse } from "@/lib/
 import { NextIntlClientProvider } from "next-intl";
 import bgMessages from "@/messages/bg.json";
 
-const { mockReplace } = vi.hoisted(() => ({
+const { mockReplace, mockPathname } = vi.hoisted(() => ({
   mockReplace: vi.fn(),
+  mockPathname: vi.fn(() => "/en/products"),
 }));
 
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/en/products",
+  usePathname: mockPathname,
   useRouter: () => ({ replace: mockReplace }),
 }));
 
@@ -112,9 +113,11 @@ function renderListing(options: {
   page?: number;
   limit?: number;
   filters?: ProductListQuery;
+  locale?: "en" | "bg";
 } = {}) {
   const listingProducts = options.products ?? products;
-  return renderWithIntl(
+  mockPathname.mockReturnValue(`/${options.locale ?? "en"}/products`);
+  const listing = (
     <ProductListingClient
       products={listingProducts}
       taxonomy={options.listingTaxonomy ?? taxonomy}
@@ -122,13 +125,21 @@ function renderListing(options: {
       page={options.page ?? 1}
       limit={options.limit ?? 24}
       filters={options.filters ?? {}}
-    />,
+    />
   );
+  return options.locale === "bg"
+    ? render(
+        <NextIntlClientProvider locale="bg" messages={bgMessages}>
+          {listing}
+        </NextIntlClientProvider>,
+      )
+    : renderWithIntl(listing);
 }
 
 describe("ProductListingClient discovery controls", () => {
   beforeEach(() => {
     mockReplace.mockClear();
+    mockPathname.mockReturnValue("/en/products");
     window.history.replaceState(null, "", "/en/products");
   });
 
@@ -165,7 +176,7 @@ describe("ProductListingClient discovery controls", () => {
       { scroll: false },
     );
     expect(screen.getByRole("button", { name: "Boxes" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Premium/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove filter: Premium" })).toBeInTheDocument();
   });
 
   it("renders the server-ordered products for the current sort", async () => {
@@ -208,7 +219,7 @@ describe("ProductListingClient discovery controls", () => {
     });
 
     expect(screen.getByRole("button", { name: "Boxes" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Premium/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove filter: Premium" })).toBeInTheDocument();
   });
 
   it("hydrates supported label filters from server props", async () => {
@@ -228,7 +239,7 @@ describe("ProductListingClient discovery controls", () => {
       expect(screen.queryByRole("heading", { name: "Plain Candle" })).not.toBeInTheDocument();
     });
 
-    expect(screen.getByRole("button", { name: /Floral/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove filter: Floral" })).toBeInTheDocument();
   });
 
   it("navigates pagination through the URL", async () => {
@@ -320,15 +331,103 @@ describe("ProductListingClient discovery controls", () => {
 
   it("counts advanced filters and lets availability be removed directly", async () => {
     const user = userEvent.setup();
-    renderListing({ filters: { product_type: "candles", category: "premium", labels: ["floral"], in_stock: true, q: "candle" } });
+    renderListing({
+      page: 2,
+      total: 40,
+      limit: 12,
+      filters: { product_type: "candles", category: "premium", labels: ["floral"], in_stock: true, q: "candle", sort: "newest" },
+    });
     expect(screen.getByRole("button", { name: "Filters (3)" })).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "Remove filter: In stock only" }));
     expect(mockReplace).toHaveBeenLastCalledWith(
-      "/en/products?type=candles&category=premium&labels=floral&q=candle",
+      "/en/products?type=candles&category=premium&labels=floral&q=candle&sort=newest&limit=12",
       { scroll: false },
     );
     expect(screen.getByRole("button", { name: "Filters (2)" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Remove filter: In stock only" })).not.toBeInTheDocument();
+  });
+
+  describe.each([
+    { locale: "en" as const, inStock: "In stock only", remove: "Remove filter: In stock only", clear: "Clear all", noMatch: "No products match your filters." },
+    { locale: "bg" as const, inStock: "Само в наличност", remove: "Премахни филтъра: Само в наличност", clear: "Изчисти всички", noMatch: "Няма продукти, отговарящи на филтрите." },
+  ])("availability and reset controls ($locale)", ({ locale, inStock, remove, clear, noMatch }) => {
+    it("shows an availability-only chip and reset without opening the drawer, and supports keyboard removal", async () => {
+      const user = userEvent.setup();
+      renderListing({ locale, page: 3, total: 40, limit: 12, filters: { in_stock: true } });
+
+      const chip = screen.getByRole("button", { name: remove });
+      expect(chip).toBeVisible();
+      expect(chip).toHaveTextContent(inStock);
+      expect(screen.getByRole("button", { name: clear })).toBeVisible();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+      for (let i = 0; i < 12 && document.activeElement !== chip; i++) {
+        await user.tab();
+      }
+      expect(chip).toHaveFocus();
+      await user.keyboard("{Enter}");
+
+      expect(mockReplace).toHaveBeenLastCalledWith(`/${locale}/products?limit=12`, { scroll: false });
+      expect(screen.queryByRole("button", { name: remove })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: clear })).not.toBeInTheDocument();
+    });
+
+    it.each([false, true])("clears combined filters while preserving sorting and page size (no results: %s)", async (empty) => {
+      const user = userEvent.setup();
+      renderListing({
+        locale,
+        products: empty ? [] : products,
+        page: 3,
+        limit: 12,
+        filters: { product_type: "candles", category: "premium", labels: ["floral"], in_stock: true, q: "gift", sort: "price_asc" },
+      });
+
+      const resetButtons = screen.getAllByRole("button", { name: clear });
+      expect(resetButtons).toHaveLength(empty ? 2 : 1);
+      const reset = empty
+        ? within(screen.getByText(noMatch).parentElement!).getByRole("button", { name: clear })
+        : resetButtons[0]!;
+      expect(reset).toBeVisible();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await user.click(reset);
+
+      expect(mockReplace).toHaveBeenLastCalledWith(`/${locale}/products?sort=price_asc&limit=12`, { scroll: false });
+      expect(screen.getByRole("searchbox")).toHaveValue("");
+      expect(screen.getByRole("combobox")).toHaveValue("price_asc");
+      expect(screen.queryByRole("button", { name: remove })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: clear })).not.toBeInTheDocument();
+      expect(screen.queryByText(noMatch)).not.toBeInTheDocument();
+    });
+
+    it("lets an availability-only no-results listing be reset directly", async () => {
+      const user = userEvent.setup();
+      renderListing({ locale, products: [], filters: { in_stock: true } });
+
+      const emptyState = within(screen.getByText(noMatch).parentElement!);
+      await user.click(emptyState.getByRole("button", { name: clear }));
+
+      expect(mockReplace).toHaveBeenLastCalledWith(`/${locale}/products`, { scroll: false });
+      expect(screen.queryByRole("button", { name: clear })).not.toBeInTheDocument();
+    });
+
+    it("provides a reset for search-only no-results listings", async () => {
+      const user = userEvent.setup();
+      renderListing({ locale, products: [], filters: { q: "missing" } });
+
+      const emptyState = within(screen.getByText(noMatch).parentElement!);
+      await user.click(emptyState.getByRole("button", { name: clear }));
+
+      expect(mockReplace).toHaveBeenLastCalledWith(`/${locale}/products`, { scroll: false });
+      expect(screen.getByRole("searchbox")).toHaveValue("");
+    });
+
+    it("hides reset actions for an empty catalog without filters", () => {
+      renderListing({ locale, products: [], filters: { sort: "newest" } });
+
+      expect(screen.queryByRole("button", { name: clear })).not.toBeInTheDocument();
+      expect(screen.queryByText(noMatch)).not.toBeInTheDocument();
+    });
   });
 
   it("keeps keyboard focus in advanced filters and restores it on Escape", async () => {
