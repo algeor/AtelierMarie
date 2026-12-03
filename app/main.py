@@ -58,6 +58,7 @@ from app.services.contact_service import cleanup_old_contact_messages, drain_con
 from app.services.courier_polling_service import poll_due_shipments_from_settings
 from app.services.email_service import drain_email_outbox
 from app.services.gdpr_service import cleanup_payment_rate_limits, retry_pending_erasures
+from app.services.media_storage_alert_service import drain_media_storage_alerts
 from app.services.product_video_service import drain_video_transcodes
 
 logger = structlog.get_logger(__name__)
@@ -103,7 +104,7 @@ def ensure_video_temp_path_is_private(static_path: Path, temp_path: Path) -> Non
 
 def drain_all_email_outboxes() -> int:
     """Drain every durable email queue owned by the app."""
-    return drain_email_outbox() + drain_contact_message_emails()
+    return drain_email_outbox() + drain_contact_message_emails() + drain_media_storage_alerts()
 
 
 def cleanup_runtime_records() -> int:
@@ -505,6 +506,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "Authorization"],
+        expose_headers=["X-Session-Rotated", "X-Media-Storage-Warning"],
         max_age=3600,
     )
 

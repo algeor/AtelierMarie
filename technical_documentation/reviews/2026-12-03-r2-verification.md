@@ -4,15 +4,17 @@ Last updated: 2026-12-03. Keep this file updated as findings, decisions, and ver
 
 ## Current conclusion
 
-**Approved backfill fixes implemented and verified. Not ready for live cutover.**
+**Approved backfill/test-isolation fixes and image/video local fallback with alerts are implemented and verified. Live deployment/cutover preparation remains.**
 
 Original migration findings and current status:
 
 1. **Fixed:** a database URL could commit before its rollback record was written.
 2. **Fixed:** the migration CLI exited successfully even when uploads failed.
-3. **Still open:** missing R2 configuration allows image uploads to write local files in production.
+3. **Resolved under the approved policy:** images and videos save locally after R2 failure, show a dismissible admin notice, and queue an independent failure email. Static serving and persistent local media storage remain required.
 
-**Backend isolation verification complete: all 1,741 distinct backend tests have passing results across runs.** The final full directory run passed 1,736 tests with no assertion failures, then the disposable PostgreSQL data directory filled and blocked five remaining tests (six setup/teardown errors). The complete final webhook module passed all 16 tests on a fresh disposable database. Frontend and live-R2 verification remain pending.
+**Current fallback verification: 156 distinct backend cases and 11 frontend cases passed; frontend types and scoped Python/frontend lint passed.** The final focused rerun passed 22 backend cases, including the initial editor-load video warning. Full suites were not rerun for this feature; no live R2 or email operations were performed.
+
+**Historical test-isolation verification:** all 1,741 distinct backend tests have passing results across runs. The full directory run passed 1,736 tests with no assertion failures, then the disposable PostgreSQL data directory filled and blocked five remaining tests (six setup/teardown errors). The complete final webhook module passed all 16 tests on a fresh disposable database. These results precede the fallback feature and subsequent parallel changes.
 
 The original combined run had two fixture-isolation problems: six tests failed together but passed separately. The fixed expanded combined run is green. These were fixture defects, not evidence of a production authentication defect.
 
@@ -24,14 +26,14 @@ This checklist covers the R2/backend work reviewed in this chat. It is not a com
 2. [x] **Fix rollback recording (R2-01).** Durable log sync precedes DB commit; failure/retry and conditional recovery cases passed.
 3. [x] **Fix CLI failure status (R2-02).** Errors return nonzero; successful runs and documented missing-file behavior are covered.
 4. [x] **Fix test isolation (TEST-01 / TEST-02).** Restored editable content/taxonomy seed state, shared/scoped admin settings, and corrected real-session test clients. Verified all backend test cases across runs.
-5. [ ] **Decide and implement production fallback policy (R2-03).** Confirm when local image storage is allowed before retiring static serving.
-6. [ ] **Pass required verification.** Run regression tests, the combined targeted selection, full backend lint/tests, and required frontend tests. Record actual results here.
+5. [x] **Implement the requested local fallback with alerts (R2-03).** Approved and implemented for images and videos: complete local saving on R2 failure, a dismissible admin notice, and independent queued failure email. Verified 156 backend cases, 11 frontend cases, frontend types, and scoped lint; see [the implementation and operational requirements](r2-local-fallback-alert-plan.md).
+6. [ ] **Complete release-wide verification.** Bounded fallback regression tests, frontend types, and scoped lint are complete. Full repository/backend/frontend checks remain a release-preparation item; record results against the intended release revision.
 7. [ ] **Complete deployment configuration.** Verify R2 bucket, credentials, public domain, and media URL settings; coordinate `remotePatterns` with the frontend workstream.
 8. [ ] **Prepare and review the migration.** Preserve DB/media backups, verify rollback, and inspect a dry-run against the intended dataset. Resolve or explicitly account for missing files.
 9. [ ] **Run the separately authorized backfill and validate media.** Cover product images/videos, site media, and derived About/Home images; verify public URLs, reruns, and residual legacy references.
-10. [ ] **Complete cutover and eventual cleanup.** Remove static serving/proxy only when migration and fallback checks permit it. Retain the media volume through the agreed rollback window; obtain authorization before deleting it.
+10. [ ] **Revise cutover/cleanup for local fallback.** The user now requires local saving when R2 fails. Keep static serving/proxy and persistent media storage while fallback is supported; retirement requires a separately approved replacement or policy change.
 
-**Next action:** confirm the production image fallback policy (item 5). Live migration remains separately authorized work.
+**Next deployment action:** complete release verification, then apply the new alert migration and verify the configured admin email/provider and local media origin as part of separately authorized deployment preparation (items 6–7). Live R2 backfill remains separate work.
 
 ## Test isolation implementation — complete
 
@@ -135,7 +137,7 @@ Impact: an operator or automation checking the exit status can mistake an incomp
 
 ### R2-03 — production image uploads can fall back to local disk
 
-Status: **Open; reproduced; policy decision required.**
+Status: **Implemented and verified after explicit user approval.** Images/videos now save locally after R2 failure, expose an admin-only dismissible notice, and queue an independent failure email. Both-storage failure is reported accurately; email failure does not roll back successful media saving. The description below preserves the original failure evidence.
 
 Source: [image service](../../app/services/image_service.py), approximately lines 237–254.
 
@@ -143,7 +145,7 @@ Source: [image service](../../app/services/image_service.py), approximately line
 
 Impact: removing the static mount/volume while this behavior remains can produce uploads that cannot be served. The code comment describes development fallback, but the implementation also permits production fallback.
 
-Decision to confirm before implementation: allow local fallback only in an explicitly supported development mode, or retain an intentional production local-storage mode and postpone static retirement. No policy has been selected by this review.
+User decision after backend verification: preserve local saving on R2 failure, show a dismissible message, and email the admin. Both-image/video scope and the persistent alert queue/response contract were approved and implemented. Static retirement remains incompatible with active local fallback. See [the implementation record](r2-local-fallback-alert-plan.md).
 
 ### TEST-01 — seeded About publication state leaks between tests
 
@@ -407,4 +409,14 @@ Subsequent bounded steps:
 - [x] Confirm the implementation-verification container is removed.
 - [x] Fix test isolation and verify every backend test case across runs.
 - [x] Remove test-isolation containers and the temporary verification worktree.
-- [ ] Complete full repo/frontend checks, production fallback policy, and separately authorized cutover work.
+- [x] Implement and verify the explicitly approved image/video fallback policy, dismissible admin notice, and independent retryable email queue.
+- [x] Remove the fallback verification container and worktree; retain shared dependencies and existing app containers.
+- [ ] Complete full repository/frontend release checks and separately authorized deployment/cutover work.
+
+## Image/video fallback verification cleanup
+
+Cleanup **complete**: verified container `atelier-fallback-verify-20261203-183926`, exact ID `76dc87c6e9fd73409f07625300f7f65f926fa084b339645c6cb756a36d2cca62`, task label `codex.task=atelier-r2-local-fallback`, auto-remove, 2 GiB memory-backed PostgreSQL storage, and absence of volume mounts before stopping only this container. Confirmed its exact ID is absent. All 26 feature source/test files matched the final verified snapshot before removing `/tmp/atelier-fallback-verify-20261203-183926`. Shared `.venv` and `frontend/node_modules` remain available; existing app containers were untouched.
+
+Final feature results and deployment requirements are recorded in [the approved fallback plan](r2-local-fallback-alert-plan.md). Commit/push publication follows required hooks and excludes unrelated `.gitignore` edits.
+
+Fallback publication hooks: Ruff and frontend lint passed without source changes. Secret scanning flagged six existing EN/BG translation labels (for example, “Secret key” and “Password”). Verified the exact public-label strings and recorded only their hashes as reviewed false positives in `.secrets.baseline`; secret detection remains enabled. No actual credentials were added or printed.

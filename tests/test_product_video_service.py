@@ -467,7 +467,7 @@ def test_drain_video_transcodes_failure_is_terminal(_video_product, monkeypatch)
     assert row["source_path"] is None
 
 
-def test_drain_video_transcodes_r2_upload_failure_does_not_go_ready(
+def test_drain_video_transcodes_r2_upload_failure_saves_locally(
     _video_product, fake_storage, monkeypatch
 ):
     source = Path(_video_product / "video-temp" / "source.upload")
@@ -496,11 +496,17 @@ def test_drain_video_transcodes_r2_upload_failure_does_not_go_ready(
         row = conn.execute(
             "SELECT status, video_url, poster_url, source_path FROM product_videos"
         ).fetchone()
-    assert row["status"] == "failed"
-    assert row["video_url"] is None
-    assert row["poster_url"] is None
+    assert row["status"] == "ready"
+    assert row["video_url"].startswith("/static/products/")
+    assert row["poster_url"].startswith("/static/products/")
+    assert (
+        _video_product / "static" / row["video_url"].removeprefix("/static/")
+    ).read_bytes() == b"mp4-bytes"
+    assert (
+        _video_product / "static" / row["poster_url"].removeprefix("/static/")
+    ).read_bytes() == b"webp-bytes"
     assert row["source_path"] is None
-    # Staged local outputs are cleaned up on the failure path.
+    # Private staging is removed after the durable local save.
     staged_video, staged_poster = video_service.output_paths("video-product", video_id)
     assert not staged_video.exists()
     assert not staged_poster.exists()
@@ -510,8 +516,7 @@ def test_drain_video_transcodes_r2_upload_failure_does_not_go_ready(
 def test_drain_video_transcodes_poster_upload_failure_deletes_orphaned_mp4(
     _video_product, fake_storage, monkeypatch
 ):
-    """MP4 lands in R2, then the poster upload fails: the MP4 must be deleted
-    (no ready transition, nothing orphaned in the bucket)."""
+    """A poster failure cleans up the cloud MP4 and retains both outputs locally."""
     source = Path(_video_product / "video-temp" / "source.upload")
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_bytes(b"fake")
@@ -545,9 +550,81 @@ def test_drain_video_transcodes_poster_upload_failure_deletes_orphaned_mp4(
 
     with get_db() as conn:
         row = conn.execute("SELECT status, video_url, poster_url FROM product_videos").fetchone()
-    assert row["status"] == "failed"
-    assert row["video_url"] is None
-    assert row["poster_url"] is None
+    assert row["status"] == "ready"
+    assert (_video_product / "static" / row["video_url"].removeprefix("/static/")).is_file()
+    assert (_video_product / "static" / row["poster_url"].removeprefix("/static/")).is_file()
+
+
+def test_video_local_save_failure_keeps_private_input_and_reports_failure(
+    _video_product, fake_storage, monkeypatch
+):
+    from app.services import local_media_service
+
+    source = _video_product / "video-temp" / "source.upload"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_bytes(b"raw")
+    _patch_ffmpeg_staging(monkeypatch)
+
+    def fail_upload(*args):
+        raise object_storage_service.MediaStorageError("cloud unavailable")
+
+    def fail_local(*args):
+        raise local_media_service.LocalMediaError("local unavailable")
+
+    monkeypatch.setattr(object_storage_service, "upload_bytes", fail_upload)
+    monkeypatch.setattr(local_media_service, "save_variants", fail_local)
+    video_id = "c" * 32
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO product_videos (id, product_id, status, source_path) "
+            "VALUES (%s, 'video-product', 'queued', %s)",
+            (video_id, str(source)),
+        )
+    product_video_service.drain_video_transcodes()
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM product_videos WHERE id = %s", (video_id,)).fetchone()
+        assert row["status"] == "failed"
+        assert row["source_path"] == str(source)
+        assert (
+            conn.execute("SELECT failure_code FROM media_storage_alerts").fetchone()["failure_code"]
+            == "r2_and_local_save_failed"
+        )
+    assert source.read_bytes() == b"raw"
+
+
+def test_stale_video_worker_cannot_publish_or_queue_an_alert(
+    _video_product, fake_storage, monkeypatch
+):
+    from app.services import local_media_service
+
+    source = _video_product / "video-temp" / "source.upload"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_bytes(b"raw")
+    _patch_ffmpeg_staging(monkeypatch)
+
+    def fail_upload(*args):
+        raise object_storage_service.MediaStorageError("cloud unavailable")
+
+    monkeypatch.setattr(object_storage_service, "upload_bytes", fail_upload)
+    save = local_media_service.save_variants
+
+    def save_then_lose_ownership(*args):
+        urls = save(*args)
+        with get_db() as conn:
+            conn.execute("DELETE FROM product_videos")
+        return urls
+
+    monkeypatch.setattr(local_media_service, "save_variants", save_then_lose_ownership)
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO product_videos (id, product_id, status, source_path) "
+            "VALUES (%s, 'video-product', 'queued', %s)",
+            ("d" * 32, str(source)),
+        )
+    product_video_service.drain_video_transcodes()
+    with get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) AS n FROM product_videos").fetchone()["n"] == 0
+        assert conn.execute("SELECT COUNT(*) AS n FROM media_storage_alerts").fetchone()["n"] == 0
 
 
 def test_expired_transcode_marked_failed(_video_product):

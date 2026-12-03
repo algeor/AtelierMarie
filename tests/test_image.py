@@ -281,18 +281,19 @@ class TestProcessImageOrphanCleanup:
             settings.r2_public_base_url = original_base
 
     @pytest.mark.parametrize("fail_on", [2, 3])
-    def test_partial_upload_deletes_earlier_variants(self, _configure_base, fail_on):
+    def test_partial_upload_deletes_earlier_variants(self, _configure_base, fail_on, tmp_path):
         backend = _FailOnNthPutBackend(fail_on=fail_on)
         object_storage_service.set_backend(backend)
         try:
-            with pytest.raises(object_storage_service.MediaStorageError):
-                process_image(_make_jpeg(800, 600), "orphan-test")
+            saved = process_image(_make_jpeg(800, 600), "orphan-test", static_path=str(tmp_path))
         finally:
             object_storage_service.set_backend(None)
 
-        # The variant that failed plus every earlier one must be gone: nothing
-        # committed, nothing left behind.
+        # Partial cloud objects are cleaned up; the complete image remains local.
         assert backend.objects == {}
+        assert saved.storage_failure == "r2_upload_failed"
+        for url in saved.values():
+            assert (tmp_path / url.removeprefix("/static/")).is_file()
 
 
 # --- Test upload route ---

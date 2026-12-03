@@ -9,7 +9,7 @@ import structlog
 
 from app.config import get_settings
 from app.database import DbConnection, get_db, require_row
-from app.services import object_storage_service
+from app.services import media_storage_alert_service, object_storage_service
 from app.services.image_service import process_image, validate_image_file
 
 logger = structlog.get_logger(__name__)
@@ -218,11 +218,21 @@ def set_asset_image(key: str, file_bytes: bytes) -> dict:
             ),
         )
         row = conn.execute("SELECT * FROM site_media_assets WHERE key = %s", (key,)).fetchone()
+        warning = media_storage_alert_service.queue_fallback_alert(
+            conn,
+            media_kind="image",
+            owner_slug=slot.owner_slug,
+            media_id=image_id,
+            failure_code=getattr(processed, "storage_failure", None),
+        )
 
     if old:
         _unlink_image_files(old["image_url"], old["thumbnail_url"], old["zoom_url"])
     logger.info("site_media_uploaded", key=key)
-    return _row_to_admin(require_row(row, "site_media asset row missing after upload"), slot)
+    result = _row_to_admin(require_row(row, "site_media asset row missing after upload"), slot)
+    if warning:
+        result["_storage_warning"] = warning
+    return result
 
 
 def clear_asset_image(key: str) -> dict:

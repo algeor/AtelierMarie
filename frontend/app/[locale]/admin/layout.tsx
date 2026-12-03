@@ -1,6 +1,7 @@
 import { AdminProvider } from "@/contexts/AdminContext";
 import { AdminGuard } from "@/components/admin/AdminGuard";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { MediaStorageNotice } from "@/components/admin/MediaStorageNotice";
 import type { Locale } from "@/i18n/routing";
 import { getLocalizedAlternates } from "@/lib/seo";
 
@@ -24,7 +25,7 @@ export default function AdminLayout({
   return (
     <AdminProvider>
       <AdminGuard>
-        <AdminShell>{children}</AdminShell>
+        <AdminShell>{children}<MediaStorageNotice /></AdminShell>
       </AdminGuard>
     </AdminProvider>
   );

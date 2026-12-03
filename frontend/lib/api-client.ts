@@ -15,6 +15,7 @@
  */
 
 import type { ErrorResponse } from "./types";
+import { notifyMediaStorageWarning } from "./media-storage-notice";
 
 const PUBLIC_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -40,6 +41,7 @@ export class ApiError extends Error {
 }
 
 async function handleResponse<T>(res: Response): Promise<T> {
+  notifyMediaStorageWarning(res.headers.get("X-Media-Storage-Warning"));
   // Detect session rotation on any response (even errors)
   if (res.headers.get("X-Session-Rotated") === "true") {
     window.dispatchEvent(new Event("session-rotated"));

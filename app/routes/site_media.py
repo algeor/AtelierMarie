@@ -1,7 +1,7 @@
 """Public and admin routes for reusable site media assets."""
 
 from fastapi import APIRouter, Depends, File, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from app.dependencies.auth import require_admin
 from app.models.site_media import (
@@ -10,10 +10,11 @@ from app.models.site_media import (
     SiteMediaAssetAdmin,
 )
 from app.responses import error_response
-from app.services import site_media_service
+from app.services import media_storage_alert_service, site_media_service
 from app.services.image_service import (
     FileTooLargeError,
     ImageProcessingError,
+    ImageStorageError,
     InvalidImageTypeError,
 )
 
@@ -37,7 +38,7 @@ async def admin_list_site_media() -> SiteMediaAdminResponse:
 
 @admin_router.post("/assets/{key}/image", response_model=SiteMediaAssetAdmin)
 async def admin_upload_site_media_image(
-    key: str, file: UploadFile = File(...)
+    key: str, response: Response, file: UploadFile = File(...)
 ) -> SiteMediaAssetAdmin | JSONResponse:
     """Upload or replace one reusable UI media asset."""
     try:
@@ -48,8 +49,13 @@ async def admin_upload_site_media_image(
         return _error(422, "file_too_large", "File size exceeds maximum of 10MB")
     except InvalidImageTypeError:
         return _error(422, "invalid_image_type", "Unsupported image format")
+    except ImageStorageError as exc:
+        result = _error(503, "media_storage_failed", str(exc))
+        media_storage_alert_service.apply_warning_header(result, exc.storage_warning)
+        return result
     except ImageProcessingError:
         return _error(422, "image_processing_failed", "Image could not be processed")
+    media_storage_alert_service.apply_warning_header(response, asset.get("_storage_warning"))
     return SiteMediaAssetAdmin(**asset)
 
 
