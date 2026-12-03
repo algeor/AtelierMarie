@@ -350,6 +350,7 @@
     "removeSavedProduct": "Remove from saved products",
     "added": "Added",
     "addedToCart": "Added {count} {count, plural, one {item} other {items}} to cart",
+    "cartQuantityLimit": "You can have up to {max} units of this product in your cart, including those already added. Reduce the quantity or update your cart, then try again.",
     "each": "{price} each",
     "inStock": "In stock",
     "lowStock": "Only {count} left",

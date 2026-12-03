@@ -201,8 +201,12 @@ import bgMessages from "@/messages/bg.json";
 
 // --- Helpers ---
 
-function mockError(code: string, message: string): never {
-  throw new ApiError({ error: { code, message, details: null } });
+function mockError(
+  code: string,
+  message: string,
+  details: Record<string, unknown> | null = null,
+): never {
+  throw new ApiError({ error: { code, message, details } });
 }
 
 function cloneMock<T>(value: T): T {
@@ -2297,7 +2301,9 @@ export async function addToCart(
   const requestedTotal = currentQty + quantity;
 
   if (requestedTotal > 10) {
-    mockError("VALIDATION_ERROR", `Quantity limit exceeded for ${productId}`);
+    mockError("QUANTITY_LIMIT_EXCEEDED", `Quantity limit exceeded for ${productId}`, {
+      max_quantity: 10,
+    });
   }
 
   if (existing) {

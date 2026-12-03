@@ -3,6 +3,23 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const SPEEDY_ORDER_ID = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
 const ECONT_ORDER_ID = "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e";
 
+describe("mock-api cart additions", () => {
+  beforeEach(() => vi.resetModules());
+
+  it("reports the backend quantity-limit contract and preserves the accepted cart", async () => {
+    const { addToCart, getCart } = await import("@/lib/mock-api");
+    await addToCart("lavender-dreams-300ml", 10);
+
+    await expect(addToCart("lavender-dreams-300ml", 1)).rejects.toMatchObject({
+      code: "QUANTITY_LIMIT_EXCEEDED",
+      details: { max_quantity: 10 },
+    });
+    expect((await getCart()).items).toEqual([
+      expect.objectContaining({ product_id: "lavender-dreams-300ml", quantity: 10 }),
+    ]);
+  });
+});
+
 describe("mock-api order shipping", () => {
   beforeEach(() => {
     vi.resetModules();

@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useId } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { useCart } from "@/contexts/CartContext";
 import { Button } from "@/components/ui/Button";
 import { PurchaseAssurance } from "@/components/commerce/PurchaseAssurance";
 import { QuantitySelector } from "./QuantitySelector";
+import { ApiError } from "@/lib/api-client";
+import { useLocalizedError } from "@/lib/useLocalizedError";
 
 interface AddToCartSectionProps {
   productId: string;
@@ -22,14 +24,18 @@ export function AddToCartSection({
   shipsWhenComplete = true,
 }: AddToCartSectionProps) {
   const t = useTranslations("products");
+  const getLocalizedError = useLocalizedError();
   const { addToCart, openDrawer } = useCart();
   const [quantity, setQuantity] = useState(1);
   const [status, setStatus] = useState<"idle" | "loading" | "success">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const errorId = useId();
   const isCraftedLater = canOrder && !availableNow;
 
   async function handleAddToCart() {
     if (status !== "idle" || !canOrder) return;
 
+    setError(null);
     setStatus("loading");
     try {
       await addToCart(productId, quantity);
@@ -39,7 +45,14 @@ export function AddToCartSection({
         setStatus("idle");
         setQuantity(1);
       }, 1500);
-    } catch {
+    } catch (error) {
+      const maxQuantity = error instanceof ApiError ? error.details?.max_quantity : undefined;
+      setError(
+        error instanceof ApiError && error.code === "QUANTITY_LIMIT_EXCEEDED" &&
+        typeof maxQuantity === "number" && Number.isInteger(maxQuantity) && maxQuantity > 0
+          ? t("cartQuantityLimit", { max: maxQuantity })
+          : getLocalizedError(error instanceof ApiError ? error.code : "UNKNOWN"),
+      );
       setStatus("idle");
     }
   }
@@ -48,7 +61,10 @@ export function AddToCartSection({
     <div className="flex flex-col gap-4 border-t editorial-divider pt-5">
       <QuantitySelector
         quantity={quantity}
-        onQuantityChange={setQuantity}
+        onQuantityChange={(quantity) => {
+          setQuantity(quantity);
+          setError(null);
+        }}
         maxQuantity={10}
       />
 
@@ -63,11 +79,18 @@ export function AddToCartSection({
         onClick={handleAddToCart}
         disabled={!canOrder || status !== "idle"}
         isLoading={status === "loading"}
+        aria-describedby={error ? errorId : undefined}
         size="lg"
         className="w-full sm:w-auto"
       >
         {status === "success" ? `${t("added")} ✓` : t("addToCart")}
       </Button>
+
+      {error && (
+        <p id={errorId} role="alert" className="text-sm leading-5 text-error">
+          {error}
+        </p>
+      )}
 
       <PurchaseAssurance />
 

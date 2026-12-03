@@ -151,6 +151,7 @@ interface CartContextValue {
   isLoading: boolean;
   error: string | null;
   isDrawerOpen: boolean;
+  /** Resolves after acceptance; rejects with the original error after rollback. */
   addToCart: (productId: string, quantity?: number) => Promise<void>;
   updateQuantity: (productId: string, quantity: number) => Promise<void>;
   removeItem: (productId: string) => Promise<void>;
@@ -241,6 +242,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             error: error instanceof ApiError ? getLocalizedError(error.code) : getLocalizedError("UNKNOWN"),
           },
         });
+        throw error;
       }
     },
     [getLocalizedError, locale]
