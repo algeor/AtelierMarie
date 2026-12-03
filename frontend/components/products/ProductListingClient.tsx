@@ -50,7 +50,7 @@ interface ListingState {
 const DEFAULT_PRODUCT_LIMIT = 24;
 
 /**
- * Storefront product listing with a drawer-based taxonomy menu. The route owns
+ * Storefront product listing with visible discovery controls and advanced filters. The route owns
  * result filtering; this client only updates query params and renders the
  * server-returned product page.
  */
@@ -382,12 +382,8 @@ export function ProductListingClient({
     labels.length > 0 ||
     inStockOnly ||
     search.trim() !== "";
-  const activeFilterCount =
-    (productType ? 1 : 0) +
-    (category ? 1 : 0) +
-    labels.length +
-    (inStockOnly ? 1 : 0) +
-    (search.trim() ? 1 : 0);
+  const advancedFilterCount =
+    (category ? 1 : 0) + labels.length + (inStockOnly ? 1 : 0);
 
   // Active filters as removable chips.
   const chips: { key: string; label: string; onRemove: () => void }[] = [];
@@ -410,6 +406,13 @@ export function ProductListingClient({
       key: `label:${slug}`,
       label: nameByKind.label.get(slug) ?? slug,
       onRemove: () => toggleLabel(slug),
+    });
+  }
+  if (inStockOnly) {
+    chips.push({
+      key: "availability:in_stock",
+      label: t("inStockOnly"),
+      onRemove: () => commitPatch({ inStockOnly: false }),
     });
   }
   if (search.trim()) {
@@ -435,12 +438,12 @@ export function ProductListingClient({
     <>
       <div className="border-b editorial-divider px-5 py-4">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="font-heading text-xl text-text">{t("productMenu")}</h2>
+          <h2 className="font-heading text-2xl text-text">{t("filters")}</h2>
           <button
             ref={closeButtonRef}
             type="button"
             onClick={() => setMenuOpen(false)}
-            aria-label={t("closeProductMenu")}
+            aria-label={t("closeFilters")}
             className="inline-flex h-10 w-10 items-center justify-center rounded-brand text-muted hover:bg-surface/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-page"
           >
             <svg
@@ -463,41 +466,6 @@ export function ProductListingClient({
       </div>
 
       <div className="flex-1 overflow-y-auto px-5 py-5">
-        <div className="mb-4 space-y-3">
-          <div>
-            <label htmlFor="product-search" className="sr-only">
-              {t("searchLabel")}
-            </label>
-            <input
-              id="product-search"
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("searchPlaceholder")}
-              className="w-full rounded-brand border border-border/35 bg-page/70 px-3 py-2 text-sm text-text placeholder:text-muted/60 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus"
-            />
-          </div>
-          <div>
-            <label htmlFor="product-sort" className="sr-only">
-              {t("sortLabel")}
-            </label>
-            <select
-              id="product-sort"
-              value={sort}
-              onChange={(e) =>
-                commitPatch({ sort: e.target.value as ProductListSort | "" })
-              }
-              className="w-full rounded-brand border border-border/35 bg-page/70 px-3 py-2 text-sm text-text focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus"
-            >
-              {sortOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {t(opt.labelKey)}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
         <button
           type="button"
           onClick={() => {
@@ -508,7 +476,7 @@ export function ProductListingClient({
             "mb-4 flex w-full items-center justify-between rounded-brand px-3 py-2.5 text-left text-sm font-medium transition-colors",
             hasActiveFilters
               ? "text-muted hover:bg-surface/55 hover:text-text"
-              : "bg-accent-soft/35 text-text",
+              : "text-text underline underline-offset-4",
           )}
         >
           <span>{t("allProducts")}</span>
@@ -522,7 +490,7 @@ export function ProductListingClient({
             return (
               <div
                 key={type.slug}
-                className="editorial-paper-panel rounded-brand"
+                className="border-b editorial-divider"
               >
                 <button
                   type="button"
@@ -531,9 +499,9 @@ export function ProductListingClient({
                   aria-pressed={activeType && category === null}
                   onClick={() => selectProductType(type.slug)}
                   className={cn(
-                    "flex w-full items-center justify-between gap-3 rounded-brand px-3 py-3 text-left text-sm font-semibold transition-colors",
+                    "flex w-full items-center justify-between gap-3 px-3 py-3 text-left text-sm font-medium transition-colors",
                     activeType
-                      ? "bg-accent-soft/35 text-text"
+                      ? "text-text underline underline-offset-4"
                       : "text-muted hover:bg-surface/55 hover:text-text",
                   )}
                 >
@@ -563,7 +531,7 @@ export function ProductListingClient({
                 {expanded && (
                   <div
                     id={panelId}
-                    className="border-t editorial-divider px-3 py-3"
+                    className="px-3 pb-3"
                   >
                     <button
                       type="button"
@@ -656,40 +624,138 @@ export function ProductListingClient({
   return (
     <section className="editorial-band px-4 py-12 text-text sm:px-6 lg:px-8 lg:py-16">
       <div className="mx-auto max-w-7xl">
-        <div className="mb-10 flex items-center justify-between gap-4 border-b editorial-divider pb-8">
-          <h1 className="min-w-0 font-heading text-3xl text-text md:text-4xl">
+        <div className="mb-7 sm:mb-9">
+          <h1 className="font-heading text-4xl tracking-tight text-text sm:text-5xl lg:text-6xl">
             {t("title")}
           </h1>
+        </div>
+
+        <div
+          role="group"
+          aria-label={t("filterProductType")}
+          className="mb-5 flex gap-x-7 overflow-x-auto pb-1 sm:flex-wrap sm:gap-y-1 sm:overflow-visible"
+        >
           <button
             type="button"
-            onClick={() => setMenuOpen(true)}
-            aria-expanded={menuOpen}
-            aria-controls="product-taxonomy-menu"
-            aria-label={t("openProductMenu")}
-            className="group inline-flex min-h-[52px] shrink-0 items-center gap-3 rounded-pill pl-2 text-right transition-transform motion-safe:duration-200 motion-safe:ease-brand hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-page"
+            aria-pressed={productType === null}
+            onClick={() => commitPatch({ productType: null, category: null })}
+            className={cn(
+              "min-h-11 shrink-0 border-b px-0.5 py-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus",
+              productType === null
+                ? "border-text text-text"
+                : "border-transparent text-muted hover:border-border hover:text-text",
+            )}
           >
-            <span className="hidden flex-col items-end sm:flex">
-              <span className="text-sm font-semibold text-text">
-                {t("shopByType")}
-              </span>
-              <span className="text-xs text-muted">{t("productMenu")}</span>
-            </span>
-            <span className="relative inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-text text-page shadow-lg shadow-text/15 transition-colors group-hover:bg-muted">
-              <span
-                className="flex h-4 w-5 flex-col justify-between"
+            {t("allPieces")}
+          </button>
+          {taxonomy.product_types.map((type) => (
+            <button
+              key={type.slug}
+              type="button"
+              aria-pressed={productType === type.slug}
+              onClick={() => {
+                commitPatch({ productType: type.slug, category: null });
+                setExpandedProductType(type.slug);
+              }}
+              className={cn(
+                "min-h-11 shrink-0 whitespace-nowrap border-b px-0.5 py-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus",
+                productType === type.slug
+                  ? "border-text text-text"
+                  : "border-transparent text-muted hover:border-border hover:text-text",
+              )}
+            >
+              {type.name}
+            </button>
+          ))}
+        </div>
+
+        <div className="mb-6 flex flex-col gap-3 border-b editorial-divider pb-3 md:flex-row md:items-center md:justify-between md:gap-8 md:pb-5">
+          <div className="flex w-full items-center gap-3 border-b editorial-divider md:max-w-sm">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              fill="none"
+              viewBox="0 0 24 24"
+              strokeWidth={1.5}
+              stroke="currentColor"
+              className="h-5 w-5 shrink-0 text-muted"
+              aria-hidden="true"
+            >
+              <circle cx="10.5" cy="10.5" r="6.75" />
+              <path strokeLinecap="round" d="m16 16 4.25 4.25" />
+            </svg>
+            <label htmlFor="product-search" className="sr-only">
+              {t("searchLabel")}
+            </label>
+            <input
+              id="product-search"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t("searchPlaceholder")}
+              className="min-h-11 min-w-0 flex-1 rounded-none border-0 bg-transparent py-3 text-base text-text placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus md:text-sm"
+            />
+          </div>
+          <div className="flex min-w-0 items-center justify-between gap-4 md:justify-end md:gap-8">
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-expanded={menuOpen}
+              aria-controls="product-taxonomy-menu"
+              className="inline-flex min-h-11 shrink-0 items-center gap-2 py-2 text-sm text-text transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-page"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                fill="none"
+                viewBox="0 0 24 24"
+                strokeWidth={1.5}
+                stroke="currentColor"
+                className="h-5 w-5"
                 aria-hidden="true"
               >
-                <span className="h-[2px] w-5 rounded-full bg-current transition-transform group-hover:translate-x-0.5" />
-                <span className="h-[2px] w-3.5 self-end rounded-full bg-current transition-all group-hover:w-5" />
-                <span className="h-[2px] w-5 rounded-full bg-current transition-transform group-hover:-translate-x-0.5" />
+                <path strokeLinecap="round" d="M3 7h5m4 0h9M3 17h9m4 0h5" />
+                <circle cx="10" cy="7" r="2" />
+                <circle cx="14" cy="17" r="2" />
+              </svg>
+              <span>
+                {advancedFilterCount > 0
+                  ? `${t("filters")} (${advancedFilterCount})`
+                  : t("filters")}
               </span>
-              {hasActiveFilters && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground ring-2 ring-page">
-                  {activeFilterCount}
-                </span>
-              )}
-            </span>
-          </button>
+            </button>
+            <div className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
+              <label htmlFor="product-sort" className="text-xs text-muted sm:whitespace-nowrap">
+                {t("sortBy")}
+              </label>
+              <div className="relative min-w-0">
+                <select
+                  id="product-sort"
+                  value={sort}
+                  aria-label={t("sortLabel")}
+                  onChange={(e) =>
+                    commitPatch({ sort: e.target.value as ProductListSort | "" })
+                  }
+                  className="min-h-11 w-full min-w-0 appearance-none rounded-none border-0 bg-transparent py-2 pr-6 text-sm text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                >
+                  {sortOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {t(opt.labelKey)}
+                    </option>
+                  ))}
+                </select>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  strokeWidth={1.5}
+                  stroke="currentColor"
+                  className="pointer-events-none absolute right-0 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+                  aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
+                </svg>
+              </div>
+            </div>
+          </div>
         </div>
 
         {menuOpen && (
@@ -708,7 +774,7 @@ export function ProductListingClient({
             aria-modal="true"
             onKeyDown={handleMenuKeyDown}
             className="product-menu-drawer fixed inset-y-0 left-0 z-50 flex w-[min(22rem,calc(100vw-2rem))] flex-col border-r border-border/30 bg-page/95 shadow-2xl shadow-text/16 backdrop-blur-xl"
-            aria-label={t("productMenu")}
+            aria-label={t("filters")}
           >
             {menuPanel}
           </aside>

@@ -72,19 +72,19 @@ export function Header() {
         )}
       >
         <nav
-          className="mx-auto flex h-14 max-w-7xl items-center justify-between rounded-brand border border-border/30 bg-[rgb(248_241_241)] px-4 shadow-lg shadow-border/15 backdrop-blur-xl sm:px-6 lg:px-8"
+          className="mx-auto flex min-h-14 max-w-7xl items-center justify-between rounded-brand border border-border/30 bg-[rgb(248_241_241)] px-4 shadow-lg shadow-border/15 backdrop-blur-xl sm:px-6 md:grid md:grid-cols-[auto_minmax(0,1fr)] md:gap-x-6 lg:px-8 xl:grid-cols-[auto_minmax(0,1fr)_auto]"
           aria-label={t("nav.mainNavigation")}
         >
           {/* Logo */}
           <Link
             href="/"
-            className="font-heading text-xl text-text transition-colors duration-fast hover:text-accent active:text-accent focus-visible:outline-none focus-visible:text-accent focus-visible:underline focus-visible:underline-offset-4 md:text-2xl"
+            className="font-heading text-xl text-text transition-colors duration-fast hover:text-accent active:text-accent focus-visible:outline-none focus-visible:text-accent focus-visible:underline focus-visible:underline-offset-4 md:col-start-1 md:row-start-1 md:whitespace-nowrap md:text-2xl"
           >
             Atelier Marie
           </Link>
 
-          {/* Navigation links - visible on tablet+ */}
-          <ul className="hidden md:flex items-center gap-5 lg:gap-8">
+          {/* Tablet navigation gets its own row; wide desktop shares the top row. */}
+          <ul className="hidden md:col-span-2 md:col-start-1 md:row-start-2 md:flex md:min-w-0 md:flex-wrap md:items-center md:justify-center md:gap-x-6 md:gap-y-1 md:border-t md:border-border/30 md:py-1 xl:col-span-1 xl:col-start-2 xl:row-start-1 xl:flex-nowrap xl:gap-x-5 xl:border-0 xl:py-0">
             {NAV_LINKS.map((link) => (
               <li key={link.href}>
                 <Link
@@ -92,6 +92,7 @@ export function Header() {
                   aria-current={isLinkActive(link.href) ? "page" : undefined}
                   className={cn(
                     headerLinkClass,
+                    "inline-flex min-h-11 items-center whitespace-nowrap",
                     isLinkActive(link.href) && "text-text underline underline-offset-4"
                   )}
                 >
@@ -102,7 +103,7 @@ export function Header() {
           </ul>
 
           {/* Right side: desktop language/auth + mobile menu + cart */}
-          <div className="flex items-center gap-2 sm:gap-3 md:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 md:col-start-2 md:row-start-1 md:min-h-14 md:justify-end md:gap-4 xl:col-start-3">
             <div className="hidden md:block">
               <LanguageToggle />
             </div>
