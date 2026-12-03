@@ -334,6 +334,7 @@
     "featuredCarouselNext": "Next featured product"
   },
   "products": {
+    "suggestedForYou": "Suggested for you",
     "title": "Our Collection",
     "notFound": "Product Not Found",
     "noProducts": "No products found in this category.",
@@ -719,6 +720,17 @@
     }
   },
   "admin": {
+    "storageNotifications": {
+      "localSaved": "Saved locally. Cloud upload failed.",
+      "localSavedUnknown": "This media is saved locally.",
+      "saveFailed": "Media could not be saved to cloud or local storage.",
+      "queued": "An email alert is queued for the administrator.",
+      "sent": "The administrator has been notified by email.",
+      "unconfigured": "Admin email alerts are not configured.",
+      "unavailable": "Admin email alert status is unavailable.",
+      "failed": "The admin email alert could not be delivered.",
+      "dismiss": "Dismiss storage notification"
+    },
     "title": "Admin",
     "moreInfo": "More information",
     "menuLabel": "Menu",

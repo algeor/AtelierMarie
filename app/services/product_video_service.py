@@ -10,7 +10,12 @@ import structlog
 from app.config import get_settings
 from app.constants import CANONICAL_DATETIME_FORMAT, VIDEO_TRANSCODE_LEASE_SECONDS
 from app.database import DbConnection, get_db, require_row
-from app.services import object_storage_service, video_service
+from app.services import (
+    local_media_service,
+    media_storage_alert_service,
+    object_storage_service,
+    video_service,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -365,7 +370,9 @@ def _run_with_lease_refresh(video_id: str, fn, *args):
                 _refresh_lease(video_id)
 
 
-def _update_ready_if_owned(video_id: str, video_url: str, poster_url: str | None) -> bool:
+def _update_ready_if_owned(
+    video_id: str, video_url: str, poster_url: str | None, storage_failure: str | None = None
+) -> bool:
     with get_db() as conn:
         cursor = conn.execute(
             """
@@ -376,20 +383,34 @@ def _update_ready_if_owned(video_id: str, video_url: str, poster_url: str | None
             """,
             (video_url, poster_url, video_id),
         )
+        if cursor.rowcount == 1 and storage_failure:
+            row = conn.execute(
+                "SELECT product_id FROM product_videos WHERE id = %s", (video_id,)
+            ).fetchone()
+            media_storage_alert_service.queue_fallback_alert(
+                conn,
+                media_kind="video",
+                owner_slug=row["product_id"],
+                media_id=video_id,
+                failure_code=storage_failure,
+            )
     return cursor.rowcount == 1
 
 
-def _update_failed_if_owned(video_id: str, failure_reason: str) -> bool:
+def _update_failed_if_owned(
+    video_id: str, failure_reason: str, *, preserve_source: bool = False
+) -> bool:
     with get_db() as conn:
         cursor = conn.execute(
             """
             UPDATE product_videos
-            SET status = 'failed', failure_reason = %s, source_path = NULL,
+            SET status = 'failed', failure_reason = %s,
+                source_path = CASE WHEN %s THEN source_path ELSE NULL END,
                 lease_expires_at = NULL,
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = %s AND status = 'transcoding'
             """,
-            (failure_reason, video_id),
+            (failure_reason, preserve_source, video_id),
         )
     return cursor.rowcount == 1
 
@@ -524,30 +545,71 @@ def drain_video_transcodes() -> int:
                     error=str(exc),
                 )
 
-        video_url, uploaded_poster_url = _run_with_lease_refresh(
-            claimed["id"],
-            _upload_transcode_outputs,
-            claimed["product_id"],
-            claimed["id"],
-            staged_video_path,
-            poster_source_path,
-        )
+        storage_failure = None
+        try:
+            video_url, uploaded_poster_url = _run_with_lease_refresh(
+                claimed["id"],
+                _upload_transcode_outputs,
+                claimed["product_id"],
+                claimed["id"],
+                staged_video_path,
+                poster_source_path,
+            )
+        except object_storage_service.MediaStorageError as storage_exc:
+            storage_failure = (
+                "r2_unconfigured"
+                if isinstance(storage_exc, object_storage_service.StorageConfigError)
+                else "r2_upload_failed"
+            )
+            for key in (
+                object_storage_service.object_key_for_video(claimed["product_id"], claimed["id"]),
+                object_storage_service.object_key_for_video_poster(
+                    claimed["product_id"], claimed["id"]
+                ),
+            ):
+                try:
+                    object_storage_service.delete_object(key)
+                except object_storage_service.MediaStorageError as cleanup_exc:
+                    logger.warning(
+                        "video_cloud_cleanup_failed", error_type=type(cleanup_exc).__name__
+                    )
+            video_name = object_storage_service.object_key_for_video(
+                claimed["product_id"], claimed["id"]
+            ).rsplit("/", 1)[-1]
+            variants = {video_name: Path(staged_video_path)}
+            poster_name = None
+            if poster_source_path:
+                poster_name = object_storage_service.object_key_for_video_poster(
+                    claimed["product_id"], claimed["id"]
+                ).rsplit("/", 1)[-1]
+                variants[poster_name] = Path(poster_source_path)
+            urls = local_media_service.save_files(variants)
+            video_url = urls[video_name]
+            uploaded_poster_url = urls[poster_name] if poster_name else None
         poster_url = uploaded_poster_url if poster_source_path is not None else fallback_poster_url
 
-        if not _update_ready_if_owned(claimed["id"], video_url, poster_url):
+        if not _update_ready_if_owned(claimed["id"], video_url, poster_url, storage_failure):
             logger.warning(
                 "product_video_ready_update_skipped",
                 video_id=claimed["id"],
                 reason="row no longer transcoding",
             )
-        # Durable copies now live in R2; drop the raw source and staged outputs.
+            # Keep complete local copies for recovery, but do not publish a DB
+            # reference or email after losing ownership.
+        # Durable copies now live in R2 or /static; remove only private staging files.
         video_service.unlink_video_files(
             claimed["source_path"], staged_video_path, staged_poster_path
         )
     except Exception as exc:
         logger.warning("product_video_transcode_failed", video_id=claimed["id"], error=str(exc))
-        video_service.unlink_video_files(*cleanup_on_failure)
-        if not _update_failed_if_owned(claimed["id"], str(exc)):
+        preserve_source = isinstance(exc, local_media_service.LocalMediaError)
+        if preserve_source:
+            media_storage_alert_service.record_failed_save_alert(
+                "video", claimed["product_id"], claimed["id"]
+            )
+        if not preserve_source:
+            video_service.unlink_video_files(*cleanup_on_failure)
+        if not _update_failed_if_owned(claimed["id"], str(exc), preserve_source=preserve_source):
             logger.warning(
                 "product_video_failed_update_skipped",
                 video_id=claimed["id"],

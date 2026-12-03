@@ -34,9 +34,17 @@ Properties:
     R2 public base (e.g. CSV-imported product images) are left exactly as-is.
   - **Missing files are non-fatal:** a referenced object with no file on disk is
     logged and counted, and the run continues.
-  - **Rewrite log:** every DB rewrite (old URL -> new URL, keyed by table + row
-    id + column) is appended to a JSONL log so a rollback can reverse-map R2
-    URLs back to their original ``/static/...`` values.
+  - **Rewrite log:** each old/new URL mapping is appended and durably synced
+    BEFORE its DB transaction commits. A log failure rolls back that URL
+    change and aborts the run. Reuse and retain the same log when retrying.
+  - **Conditional recovery:** records describe attempted rewrites, which may
+    not have committed. Review records in reverse order and restore an old URL
+    only while the current DB value still equals its recorded new URL. An
+    already-old value needs no change; a missing row or different value needs
+    operator review. Use a conditional UPDATE, not an unconditional overwrite.
+    No automatic rollback command is provided.
+  - **Failure status:** upload/processing errors return a nonzero CLI exit code;
+    missing files remain nonfatal and must be reviewed before cutover.
 
 Usage::
 
@@ -47,20 +55,31 @@ Usage::
 The R2 target and public base come from the ``R2_*`` settings (``app.config``);
 the script fails fast with a clear message if they are unset (except under
 ``--dry-run``, which does not touch R2).
+
+Run one migration process at a time. Keep the log on persistent storage that
+supports file and directory fsync, along with DB/media backups. Existing logs
+are validated before work; malformed/incomplete records must be reviewed and
+repaired before retrying, without discarding the retained recovery evidence.
+Derived About/Home images do not rewrite URL columns: retain local media and
+restore their configured read path separately if rolling back the cutover.
 """
 
 import argparse
 import json
 import mimetypes
+import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from types import TracebackType
+from typing import Self, TextIO
 
 # Add project root to path so we can import app modules.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import psycopg
 import structlog
 
 from app.config import get_settings
@@ -206,16 +225,86 @@ def _filename_for_key(key: str) -> str:
     return filename
 
 
+class RewriteLogError(RuntimeError):
+    """Recovery evidence could not be validated or durably recorded."""
+
+
 class _RewriteLog:
-    """Append-only JSONL log of DB rewrites for rollback reverse-mapping."""
+    """Durable append-only mappings, including attempts that may not commit."""
 
     def __init__(self, path: Path, *, enabled: bool) -> None:
         self._path = path
         self._enabled = enabled
+        self._handle: TextIO | None = None
+
+    def __enter__(self) -> Self:
+        if not self._enabled:
+            return self
+        try:
+            self._handle = self._path.open("a+", encoding="utf-8", newline="\n")
+            self._validate_existing_records()
+            self._handle.flush()
+            os.fsync(self._handle.fileno())
+            # Persist the directory entry too, including when the log was first
+            # created by a previous attempt that failed before this step.
+            directory_fd = os.open(self._path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except BaseException as exc:
+            if self._handle is not None:
+                self._handle.close()
+                self._handle = None
+            if isinstance(exc, UnicodeError):
+                msg = f"Invalid rewrite log {self._path}: contents must be valid UTF-8"
+                raise RewriteLogError(msg) from exc
+            if isinstance(exc, OSError):
+                msg = f"Could not prepare rewrite log {self._path}: {exc}"
+                raise RewriteLogError(msg) from exc
+            raise
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        if self._handle is not None:
+            self._handle.close()
+            self._handle = None
+
+    def _validate_existing_records(self) -> None:
+        assert self._handle is not None
+        self._handle.seek(0)
+        for line_number, line in enumerate(self._handle, start=1):
+            try:
+                if not line.endswith("\n"):
+                    raise ValueError("incomplete record (missing final newline)")
+                entry = json.loads(line)
+                if not isinstance(entry, dict):
+                    raise ValueError("record must be an object")
+                for field_name in ("recorded_at", "table", "column", "old_url", "new_url"):
+                    if not isinstance(entry.get(field_name), str) or not entry[field_name]:
+                        raise ValueError(f"missing or invalid {field_name}")
+                if not isinstance(entry.get("row_id"), str) or not entry["row_id"]:
+                    raise ValueError("missing or invalid row_id")
+                if not any(
+                    entry["table"] == target.table and entry["column"] in target.columns
+                    for target in _URL_TARGETS
+                ):
+                    raise ValueError("unsupported table/column")
+            except ValueError as exc:
+                msg = f"Invalid rewrite log {self._path} at line {line_number}: {exc}"
+                raise RewriteLogError(msg) from exc
+        self._handle.seek(0, os.SEEK_END)
 
     def record(self, *, table: str, row_id: str, column: str, old_url: str, new_url: str) -> None:
         if not self._enabled:
             return
+        if self._handle is None:
+            raise RewriteLogError("Rewrite log must be opened before recording a URL change")
         entry = {
             "recorded_at": datetime.now(UTC).isoformat(),
             "table": table,
@@ -224,8 +313,13 @@ class _RewriteLog:
             "old_url": old_url,
             "new_url": new_url,
         }
-        with self._path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(entry) + "\n")
+        try:
+            self._handle.write(json.dumps(entry) + "\n")
+            self._handle.flush()
+            os.fsync(self._handle.fileno())
+        except OSError as exc:
+            msg = f"Could not durably record URL change in {self._path}: {exc}"
+            raise RewriteLogError(msg) from exc
 
 
 def _process_url(
@@ -282,9 +376,7 @@ def _process_url(
         except ValueError as exc:
             summary.errors += 1
             summary.error_details.append(f"{table}#{row_id}.{column}: {exc}")
-            logger.warning(
-                "backfill_bad_url", table=table, row_id=row_id, column=column, url=url
-            )
+            logger.warning("backfill_bad_url", table=table, row_id=row_id, column=column, url=url)
             return
 
         filename = url[len(_STATIC_PREFIX) :]
@@ -351,16 +443,23 @@ def _process_url(
         return
 
     if new_url != url:
-        # Per-row commit: rewrite the single column, log it, then let the get_db()
-        # context manager commit so an interruption never loses completed work.
+        # The UPDATE is uncommitted until the recovery mapping is durable. A
+        # log failure raises inside get_db(), rolling back this column change.
         with get_db() as conn:
-            conn.execute(
-                f"UPDATE {table} SET {column} = %s WHERE {id_column} = %s",  # noqa: S608 - table/column are from a fixed allowlist.
-                (new_url, row_id),
+            cursor = conn.execute(
+                f"UPDATE {table} SET {column} = %s WHERE {id_column} = %s AND {column} = %s",  # noqa: S608 - fixed allowlist.
+                (new_url, row_id, url),
             )
-        rewrite_log.record(
-            table=table, row_id=row_id, column=column, old_url=url, new_url=new_url
-        )
+            if cursor.rowcount != 1:
+                summary.errors += 1
+                summary.error_details.append(
+                    f"{table}#{row_id}.{column}: URL changed or row disappeared during backfill"
+                )
+                logger.warning("backfill_url_conflict", table=table, row_id=row_id, column=column)
+                return
+            rewrite_log.record(
+                table=table, row_id=row_id, column=column, old_url=url, new_url=new_url
+            )
     summary.uploaded += 1
     logger.info(
         "backfill_uploaded", table=table, row_id=row_id, column=column, key=key, new_url=new_url
@@ -456,49 +555,48 @@ def backfill(*, dry_run: bool, rewrite_log_path: Path, force: bool = False) -> S
         raise object_storage_service.StorageConfigError(msg)
 
     summary = Summary()
-    rewrite_log = _RewriteLog(rewrite_log_path, enabled=not dry_run)
+    with _RewriteLog(rewrite_log_path, enabled=not dry_run) as rewrite_log:
+        for target in _URL_TARGETS:
+            select_cols = ", ".join((target.id_column, *target.columns))
+            with get_db() as conn:
+                rows = conn.execute(
+                    f"SELECT {select_cols} FROM {target.table}"  # noqa: S608 - fixed allowlist.
+                ).fetchall()
 
-    for target in _URL_TARGETS:
-        select_cols = ", ".join((target.id_column, *target.columns))
-        with get_db() as conn:
-            rows = conn.execute(
-                f"SELECT {select_cols} FROM {target.table}"  # noqa: S608 - table/columns from a fixed allowlist.
-            ).fetchall()
+            for row in rows:
+                for column in target.columns:
+                    _process_url(
+                        table=target.table,
+                        id_column=target.id_column,
+                        row_id=row[target.id_column],
+                        column=column,
+                        url=row[column],
+                        static_products_root=static_products_root,
+                        public_base=public_base,
+                        dry_run=dry_run,
+                        force=force,
+                        rewrite_log=rewrite_log,
+                        summary=summary,
+                    )
 
-        for row in rows:
-            for column in target.columns:
-                _process_url(
+        for target in _DERIVED_IMAGE_TARGETS:
+            select_cols = ", ".join((target.id_column, target.image_id_column))
+            with get_db() as conn:
+                rows = conn.execute(
+                    f"SELECT {select_cols} FROM {target.table}"  # noqa: S608 - fixed allowlist.
+                ).fetchall()
+
+            for row in rows:
+                _process_derived_image(
                     table=target.table,
-                    id_column=target.id_column,
                     row_id=row[target.id_column],
-                    column=column,
-                    url=row[column],
+                    image_id=row[target.image_id_column],
+                    owner_slug=target.owner_slug(row),
                     static_products_root=static_products_root,
                     public_base=public_base,
                     dry_run=dry_run,
-                    force=force,
-                    rewrite_log=rewrite_log,
                     summary=summary,
                 )
-
-    for target in _DERIVED_IMAGE_TARGETS:
-        select_cols = ", ".join((target.id_column, target.image_id_column))
-        with get_db() as conn:
-            rows = conn.execute(
-                f"SELECT {select_cols} FROM {target.table}"  # noqa: S608 - table/columns from a fixed allowlist.
-            ).fetchall()
-
-        for row in rows:
-            _process_derived_image(
-                table=target.table,
-                row_id=row[target.id_column],
-                image_id=row[target.image_id_column],
-                owner_slug=target.owner_slug(row),
-                static_products_root=static_products_root,
-                public_base=public_base,
-                dry_run=dry_run,
-                summary=summary,
-            )
 
     return summary
 
@@ -529,23 +627,26 @@ def main() -> int:
     args = parser.parse_args()
 
     settings = get_settings()
-    init_db(
-        settings.database_url,
-        min_size=settings.db_pool_min_size,
-        max_size=settings.db_pool_max_size,
-        timeout=settings.db_pool_timeout_seconds,
-    )
     try:
+        init_db(
+            settings.database_url,
+            min_size=settings.db_pool_min_size,
+            max_size=settings.db_pool_max_size,
+            timeout=settings.db_pool_timeout_seconds,
+        )
         summary = backfill(
             dry_run=args.dry_run,
             rewrite_log_path=Path(args.rewrite_log),
             force=args.force,
         )
+    except (OSError, RuntimeError, psycopg.Error, object_storage_service.MediaStorageError) as exc:
+        print(f"Backfill aborted: {exc}", file=sys.stderr)  # noqa: T201 - CLI error output.
+        return 1
     finally:
         close_db()
 
     print(summary.render(dry_run=args.dry_run))  # noqa: T201 - CLI summary output.
-    return 0
+    return 1 if summary.errors else 0
 
 
 if __name__ == "__main__":

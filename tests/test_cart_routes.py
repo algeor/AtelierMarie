@@ -347,7 +347,7 @@ async def test_cart_isolation_between_sessions(app):
     settings = get_settings()
     transport = ASGITransport(app=real_app)
 
-    async with AsyncClient(transport=transport, base_url="http://test") as c:
+    async with AsyncClient(transport=transport, base_url="https://test") as c:
         # Session A adds lavender-dream
         resp_a = await c.post("/v1/cart", json={"product_id": "lavender-dream", "quantity": 2})
         assert resp_a.status_code == 201
@@ -371,6 +371,7 @@ async def test_cart_isolation_between_sessions(app):
         assert body_b["items"][0]["product_id"] == "rose-garden"
 
         # Switch to session A and verify it has lavender-dream
+        c.cookies.clear()
         c.cookies.set(settings.session_cookie_name, session_a_cookie)
         resp_a_cart = await c.get("/v1/cart")
         body_a = resp_a_cart.json()

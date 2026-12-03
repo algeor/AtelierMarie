@@ -21,6 +21,8 @@ from pathlib import Path
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from conftest import ADMIN_API_KEY
+
 # Re-export the shared media-storage fixtures (FakeStorageBackend / fake_storage)
 # so realapp route tests that exercise a real upload path (e.g. the about-image
 # route) can inject the in-memory R2 backend instead of hitting a live bucket.
@@ -30,8 +32,8 @@ __all__ = ["FakeStorageBackend", "R2_TEST_PUBLIC_BASE", "fake_storage"]
 
 _REALAPP_DIR = str(Path(__file__).parent)
 
-# Reuse the root harness's admin key so admin_client auth lines up.
-ADMIN_API_KEY = "test-admin-key"  # pragma: allowlist secret
+# ADMIN_API_KEY is shared with the root harness; switching app fixtures must not
+# invalidate the Authorization headers of later tests.
 
 
 def pytest_collection_modifyitems(items):
@@ -71,16 +73,17 @@ def app(worker_database_url: str):
 
 
 @pytest.fixture()
+async def client(app) -> AsyncGenerator[AsyncClient, None]:
+    """HTTPS test origin so the browser-like client returns secure cookies."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="https://test") as c:
+        yield c
+
+
+@pytest.fixture()
 async def admin_client(app) -> AsyncGenerator[AsyncClient, None]:
     """Async HTTP client with admin Bearer auth (realapp/real middleware)."""
-    import os
-
-    from app.config import get_settings
-
-    os.environ["ADMIN_API_KEY"] = ADMIN_API_KEY
-    get_settings.cache_clear()
-    settings = get_settings()
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as c:
-        c.headers["Authorization"] = f"Bearer {settings.admin_api_key}"
+    async with AsyncClient(transport=transport, base_url="https://test") as c:
+        c.headers["Authorization"] = f"Bearer {ADMIN_API_KEY}"
         yield c

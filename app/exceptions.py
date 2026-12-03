@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.database import SessionRevokedError
 from app.services.cart_service import (
     CartFullError,
     CartItemNotFoundError,
@@ -39,6 +40,19 @@ logger = structlog.get_logger(__name__)
 
 def register_exception_handlers(app: FastAPI) -> None:
     """Register all global exception handlers on the app instance."""
+
+    @app.exception_handler(SessionRevokedError)
+    async def session_revoked_handler(request: Request, exc: SessionRevokedError) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "error": {
+                    "code": "SESSION_REVOKED",
+                    "message": "Refresh the page and retry",
+                    "details": None,
+                }
+            },
+        )
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(

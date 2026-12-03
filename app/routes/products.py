@@ -2,8 +2,11 @@
 
 from typing import Annotated, Literal
 
+import structlog
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
+from psycopg import InterfaceError, OperationalError
+from psycopg_pool import PoolTimeout
 
 from app.database import get_db
 from app.dependencies.auth import require_auth
@@ -16,10 +19,11 @@ from app.models.products import (
 )
 from app.models.users import UserResponse
 from app.responses import error_response
-from app.services import product_service, saved_products_service
+from app.services import product_recommendation_service, product_service, saved_products_service
 from app.services.product_service import NotFoundError
 
 router = APIRouter()
+logger = structlog.get_logger(__name__)
 
 # Cap distinct label slugs accepted from the public filter (bounds query cost and
 # keeps unauthenticated endpoint query cost bounded.
@@ -219,6 +223,26 @@ async def unsave_product(
         conn.commit()
 
     return SavedProductStatusResponse(product_id=product_id, saved=False)
+
+
+@router.get(
+    "/{product_id}/recommendations",
+    response_model=ProductListResponse,
+    summary="Recommend related products",
+)
+def get_product_recommendations(
+    product_id: str,
+    locale: Locale = Query(default="en"),
+    limit: int = Query(default=product_recommendation_service.DEFAULT_LIMIT, ge=1),
+) -> ProductListResponse | JSONResponse:
+    try:
+        result = product_recommendation_service.recommend_products(product_id, locale, limit)
+    except NotFoundError:
+        return error_response(404, "NOT_FOUND", "Product not found")
+    except (OperationalError, InterfaceError, PoolTimeout):
+        logger.exception("Product recommendations unavailable", product_id=product_id)
+        return error_response(503, "SERVICE_UNAVAILABLE", "Recommendations unavailable")
+    return ProductListResponse(**result)
 
 
 @router.get(

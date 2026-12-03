@@ -3,7 +3,7 @@
 import uuid
 
 from app.database import DbConnection, get_db, require_row
-from app.services import object_storage_service
+from app.services import local_media_service, media_storage_alert_service, object_storage_service
 from app.services.image_service import process_image, validate_image_file
 from app.utils.sanitize import is_safe_http_or_relative_url, sanitize_text, unsanitize_text
 
@@ -60,6 +60,9 @@ def _image_url(owner_slug: str, image_id: str | None) -> str | None:
     # image_id. If R2 is unconfigured (dev/test without R2), degrade gracefully
     # to no image rather than crashing a read path.
     key = object_storage_service.object_key_for_stem(f"{owner_slug}_{image_id}", ".webp")
+    local_url = local_media_service.existing_url(key.rsplit("/", 1)[-1])
+    if local_url:
+        return local_url
     try:
         return object_storage_service.public_url(key)
     except object_storage_service.StorageConfigError:
@@ -423,13 +426,23 @@ def set_section_image(slug: str, file_bytes: bytes) -> dict:
     image_id = uuid.uuid4().hex
     with get_db() as conn:
         _ensure_section_exists(conn, slug)
-        process_image(file_bytes, owner_slug, image_id=image_id)
+        processed = process_image(file_bytes, owner_slug, image_id=image_id)
         conn.execute(
             "UPDATE about_sections SET image_id = %s, updated_at = CURRENT_TIMESTAMP "
             "WHERE slug = %s",
             (image_id, slug),
         )
-    return next(s for s in list_admin_about()["sections"] if s["slug"] == slug)
+        warning = media_storage_alert_service.queue_fallback_alert(
+            conn,
+            media_kind="image",
+            owner_slug=owner_slug,
+            media_id=image_id,
+            failure_code=getattr(processed, "storage_failure", None),
+        )
+    result = next(s for s in list_admin_about()["sections"] if s["slug"] == slug)
+    if warning:
+        result["_storage_warning"] = warning
+    return result
 
 
 def clear_section_image(slug: str) -> dict:
@@ -449,13 +462,23 @@ def set_item_image(section: str, item_id: int, file_bytes: bytes) -> dict:
     image_id = uuid.uuid4().hex
     with get_db() as conn:
         _ensure_item_exists(conn, section, item_id)
-        process_image(file_bytes, owner_slug, image_id=image_id)
+        processed = process_image(file_bytes, owner_slug, image_id=image_id)
         conn.execute(
             "UPDATE about_items SET image_id = %s, updated_at = CURRENT_TIMESTAMP "
             "WHERE section = %s AND id = %s",
             (image_id, section, item_id),
         )
-    return get_admin_item(section, item_id)
+        warning = media_storage_alert_service.queue_fallback_alert(
+            conn,
+            media_kind="image",
+            owner_slug=owner_slug,
+            media_id=image_id,
+            failure_code=getattr(processed, "storage_failure", None),
+        )
+    result = get_admin_item(section, item_id)
+    if warning:
+        result["_storage_warning"] = warning
+    return result
 
 
 def clear_item_image(section: str, item_id: int) -> dict:

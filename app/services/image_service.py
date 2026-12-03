@@ -2,20 +2,19 @@
 
 Handles magic-byte validation, Pillow-based resize/conversion, EXIF stripping,
 and object-key traversal prevention. All processed images are stored as WebP
-objects in R2 via :mod:`app.services.object_storage_service`; this module
-performs no local disk writes.
+objects in R2, with a complete local fallback if cloud storage fails.
 """
 
 import io
 import re
+import uuid
 import warnings
 from pathlib import Path
 
 import structlog
 from PIL import Image, ImageOps
 
-from app.config import get_settings
-from app.services import object_storage_service
+from app.services import local_media_service, media_storage_alert_service, object_storage_service
 
 logger = structlog.get_logger(__name__)
 
@@ -123,50 +122,41 @@ def _encode_webp(img: Image.Image, max_size: tuple[int, int], quality: int) -> b
     return buffer.getvalue()
 
 
-def _write_local_variant(static_root: Path, filename: str, data: bytes) -> str:
-    """Persist a processed variant under ``/static/products`` for local dev."""
-    products_root = (static_root / "products").resolve()
-    try:
-        products_root.relative_to(static_root)
-    except ValueError as exc:
-        raise ImageProcessingError("invalid_static_storage_path") from exc
+class ProcessedImage(dict[str, str]):
+    """Keep the URL mapping compatible while retaining private save metadata."""
 
-    products_root.mkdir(parents=True, exist_ok=True)
-    target = (products_root / filename).resolve()
-    try:
-        target.relative_to(products_root)
-    except ValueError as exc:
-        raise ImageProcessingError("invalid_static_storage_target") from exc
-    target.write_bytes(data)
-    return f"/static/products/{filename}"
+    storage_failure: str | None = None
+
+
+class ImageStorageError(ImageProcessingError):
+    """Neither cloud nor complete local storage could save the image."""
+
+    storage_warning: dict | None = None
 
 
 def process_image(
     file_bytes: bytes,
     product_id: str,
-    static_path: str | None = None,  # noqa: ARG001 - retained for signature compat; unused post-R2
+    static_path: str | None = None,
     image_id: str | None = None,
 ) -> dict:
     """Process an image: validate with Pillow, strip EXIF, resize, save as WebP.
 
-    Creates main, thumbnail, and zoom derivatives and uploads each to R2 with
-    ``ContentType: image/webp``. Uploads happen before any DB write by the
-    caller, so a failed upload leaves no dangling row.
+    Creates main, thumbnail, and zoom derivatives. Prefer R2; if cloud storage
+    fails, save the complete set locally before the caller writes its DB row.
 
     Args:
         file_bytes: Raw file bytes (already validated by validate_image_file).
         product_id: Product slug (already validated).
-        static_path: Deprecated/unused. Retained only for call-site
-            compatibility during the R2 migration; media no longer touches disk.
+        static_path: Optional local fallback root; otherwise use STATIC_FILE_PATH.
         image_id: Optional UUID hex. When supplied, keys are unique per image.
 
     Returns:
-        Dict with image_url, thumbnail_url, and zoom_url — absolute R2 public URLs.
+        URL mapping with private storage_failure metadata on a local fallback.
 
     Raises:
         ImageProcessingError: If the image is corrupted or dimensions exceed limits.
-        object_storage_service.MediaStorageError: If an R2 upload fails or R2 is
-            unconfigured.
+        ImageStorageError: If neither R2 nor local storage can save all variants.
     """
     # Defensive validation for direct service callers. The upload route also
     # validates before use, but this function derives object keys too.
@@ -234,10 +224,9 @@ def process_image(
     # the byte-for-byte uploaded original.
     zoom_bytes = _encode_webp(img, _ZOOM_MAX_SIZE, _ZOOM_QUALITY)
 
-    # Upload all variants to R2 when configured. In local development, where R2
-    # is often intentionally unset, fall back to writing the processed variants
-    # under ``STATIC_FILE_PATH/products`` so admin uploads still work.
+    # A cloud failure must not lose a valid upload: save all variants locally.
     uploaded_keys: list[str] = []
+    storage_failure = None
     try:
         image_url = object_storage_service.upload_bytes(main_key, main_bytes, _WEBP_CONTENT_TYPE)
         uploaded_keys.append(main_key)
@@ -246,26 +235,46 @@ def process_image(
         )
         uploaded_keys.append(thumb_key)
         zoom_url = object_storage_service.upload_bytes(zoom_key, zoom_bytes, _WEBP_CONTENT_TYPE)
-    except object_storage_service.StorageConfigError:
-        static_root = Path(static_path or get_settings().static_file_path).resolve()
-        try:
-            image_url = _write_local_variant(static_root, Path(main_key).name, main_bytes)
-            thumbnail_url = _write_local_variant(static_root, Path(thumb_key).name, thumb_bytes)
-            zoom_url = _write_local_variant(static_root, Path(zoom_key).name, zoom_bytes)
-        except OSError as exc:
-            raise ImageProcessingError(f"Could not write local image variants: {exc}") from exc
-    except object_storage_service.MediaStorageError:
-        for key in uploaded_keys:
+    except object_storage_service.MediaStorageError as exc:
+        # Fresh UUID uploads own all variant keys, including a put whose response failed.
+        cleanup_keys = [main_key, thumb_key, zoom_key] if image_id else uploaded_keys
+        for key in cleanup_keys:
             try:
                 object_storage_service.delete_object(key)
             except object_storage_service.MediaStorageError as cleanup_exc:
                 logger.warning(
                     "image_upload_orphan_cleanup_failed", key=key, error=str(cleanup_exc)
                 )
-        raise
+        storage_failure = (
+            "r2_unconfigured"
+            if isinstance(exc, object_storage_service.StorageConfigError)
+            else "r2_upload_failed"
+        )
+        try:
+            local_urls = local_media_service.save_variants(
+                {
+                    Path(main_key).name: main_bytes,
+                    Path(thumb_key).name: thumb_bytes,
+                    Path(zoom_key).name: zoom_bytes,
+                },
+                static_path,
+            )
+        except local_media_service.LocalMediaError as local_exc:
+            error = ImageStorageError("Media could not be saved to cloud or local storage")
+            error.storage_warning = media_storage_alert_service.record_failed_save_alert(
+                "image", product_id, image_id or uuid.uuid4().hex
+            )
+            raise error from local_exc
+        image_url = local_urls[Path(main_key).name]
+        thumbnail_url = local_urls[Path(thumb_key).name]
+        zoom_url = local_urls[Path(zoom_key).name]
 
-    return {
-        "image_url": image_url,
-        "thumbnail_url": thumbnail_url,
-        "zoom_url": zoom_url,
-    }
+    result = ProcessedImage(
+        {
+            "image_url": image_url,
+            "thumbnail_url": thumbnail_url,
+            "zoom_url": zoom_url,
+        }
+    )
+    result.storage_failure = storage_failure
+    return result

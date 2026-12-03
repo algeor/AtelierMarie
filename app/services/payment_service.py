@@ -545,7 +545,7 @@ async def create_stripe_refund_async(
             """
             SELECT id, total_cents, payment_method, payment_status, stripe_payment_intent_id
             FROM orders
-            WHERE id = %s
+            WHERE id = %s FOR UPDATE
             """,
             (order_id,),
         ).fetchone()

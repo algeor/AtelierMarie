@@ -85,7 +85,7 @@ The user asked to use the archive. I did. I also checked a few current non-archi
 |---|---|---|
 | `openspec/changes/payment-integration` | Current code has COD/card/bank transfer and Stripe webhooks. Omitting this would mislead devs. | [features/02-cart-checkout-orders-payments.md](../features/02-cart-checkout-orders-payments.md), [features/06-email-webhooks.md](../features/06-email-webhooks.md) |
 | `openspec/changes/gdpr-data-erasure` | Current/legal docs mention GDPR behavior and active erasure work. | [features/05-content-contact-legal.md](../features/05-content-contact-legal.md), [features/07-analytics-and-ml-boundary.md](../features/07-analytics-and-ml-boundary.md) |
-| `CLAUDE.md`, `docs/ARCHITECTURE.md`, `docs/DATABASE_SCHEMA.md` | Used to align archive summaries with current repo shape and schema. | [00-project-map.md](../00-project-map.md), [02-backend-patterns.md](../02-backend-patterns.md) |
+| `CLAUDE.md`, `technical_documentation/architecture/ARCHITECTURE.md`, `technical_documentation/database/DATABASE_SCHEMA.md` | Used to align archive summaries with current repo shape and schema. | [00-project-map.md](../00-project-map.md), [02-backend-patterns.md](../02-backend-patterns.md) |
 
 ## Known Archive Drift
 

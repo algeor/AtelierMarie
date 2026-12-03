@@ -77,6 +77,11 @@ class Settings(BaseSettings):
     environment: str = "development"
     database_url: str = "postgresql://atelier:atelier@localhost:5432/atelier_marie"
     database_url_file: str = ""
+    # Optional product matching; inference runs only in the maintenance CLI.
+    product_semantic_enabled: bool = False
+    product_embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    product_embedding_revision: str = "e8f8c211226b894fcb81acc59f3b34ba3efd5f42"
+    product_similarity_backend: Literal["auto", "python", "pgvector"] = "auto"
     migration_database_url: str = ""
     migration_database_url_file: str = ""
 

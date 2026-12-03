@@ -24,7 +24,8 @@ Mechanics (Decision 15):
   rows (taxonomy, FAQ, legal/cookies pages, site banner, delivery/Econt/inventory
   settings, about content) live inside the initial migration and are carried into
   every worker DB by the clone; those tables are deliberately excluded from the
-  truncate set so their rows persist. There are no ``_seed_*`` re-seed calls.
+  truncate set. Editable content and taxonomy are restored from the worker's
+  initial seed snapshot before each test, preserving defaults and identities.
 - **Reachable Postgres required.** Postgres has no in-memory mode, so there is
   no zero-infra path: tests assume a Postgres is reachable via ``DATABASE_URL``
   (locally ``docker compose up -d postgres``; CI provides a service container).
@@ -132,6 +133,27 @@ _INVENTORY_SETTINGS_RESEED = (
 )
 
 _NEVER_TRUNCATE: frozenset[str] = _SEED_TABLES | {"alembic_version"}
+
+# Parent-before-child order for restoring editable content without hardcoding
+# migration seed text. Other seed tables retain their existing reset policy.
+_RESTORED_CONTENT_TABLES = (
+    "product_types",
+    "product_categories",
+    "product_labels",
+    "faq_sections",
+    "faq_items",
+    "terms_page",
+    "terms_sections",
+    "privacy_page",
+    "privacy_sections",
+    "cookies_page",
+    "cookies_inventory",
+    "cookies_sections",
+    "about_sections",
+    "about_items",
+    "home_sections",
+    "home_items",
+)
 
 # ``delivery_settings`` holds a seeded ``default`` singleton (all couriers and
 # payment methods enabled), but tests mutate it (e.g. disabling couriers to
@@ -346,10 +368,10 @@ def _migrate_template(base_url: str) -> str:
 def _alembic_upgrade_head(database_url: str) -> None:
     """Run ``alembic upgrade head`` against ``database_url`` in-process."""
     from alembic import command
-    from alembic.config import Config
+    from alembic import config as alembic_config
 
     alembic_ini = Path(__file__).resolve().parent / "alembic.ini"
-    config = Config(str(alembic_ini))
+    config = alembic_config.Config(str(alembic_ini))
     # Alembic env.py reads the URL from settings/env; pin it explicitly so we
     # migrate the freshly created template rather than the default DATABASE_URL.
     config.set_main_option("sqlalchemy.url", database_url)
@@ -559,6 +581,67 @@ def add_cart_item(
 
 
 @pytest.fixture(scope="session")
+def _content_seed_rows(worker_database_url: str) -> dict[str, list[dict]]:
+    """Capture the pristine worker clone before the first test can edit it."""
+    with psycopg.connect(worker_database_url, row_factory=dict_row) as conn:
+        return {
+            table: conn.execute(
+                sql.SQL("SELECT * FROM {}").format(sql.Identifier(table))
+            ).fetchall()
+            for table in _RESTORED_CONTENT_TABLES
+        }
+
+
+def _restore_content_seed_rows(conn: psycopg.Connection, seed_rows: dict[str, list[dict]]) -> None:
+    """Remove test edits/additions and restore original content rows and IDs."""
+    with conn.transaction():
+        for table in reversed(_RESTORED_CONTENT_TABLES):
+            conn.execute(sql.SQL("DELETE FROM {}").format(sql.Identifier(table)))
+        for table in _RESTORED_CONTENT_TABLES:
+            rows = seed_rows[table]
+            if not rows:
+                continue
+            columns = list(rows[0])
+            statement = sql.SQL("INSERT INTO {} ({}) VALUES ({})").format(
+                sql.Identifier(table),
+                sql.SQL(", ").join(sql.Identifier(column) for column in columns),
+                sql.SQL(", ").join(sql.Placeholder() for _ in columns),
+            )
+            with conn.cursor() as cursor:
+                cursor.executemany(
+                    statement, [tuple(row[column] for column in columns) for row in rows]
+                )
+            if table in ("faq_items", "about_items", "home_items"):
+                sequence = conn.execute(
+                    "SELECT pg_get_serial_sequence(%s, 'id')", (table,)
+                ).fetchone()[0]
+                conn.execute(
+                    "SELECT setval(%s::regclass, %s, true)",
+                    (sequence, max(row["id"] for row in rows)),
+                )
+
+
+@pytest.fixture(autouse=True)
+def _isolated_settings() -> Generator[None, None, None]:
+    """Restore fixture-owned settings env and discard cached test mutations.
+
+    Capture after session/module app setup so intentional module overrides are
+    respected. Function-scoped test overrides still take effect during the test.
+    """
+    original_env = {name: os.environ.get(name) for name in ("ADMIN_API_KEY", "DATABASE_URL")}
+    get_settings.cache_clear()
+    try:
+        yield
+    finally:
+        for name, value in original_env.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        get_settings.cache_clear()
+
+
+@pytest.fixture(scope="session")
 def _volatile_tables(worker_database_url: str) -> list[str]:
     """Resolve the volatile-table allowlist once per worker.
 
@@ -594,15 +677,17 @@ def _insert_fake_session(conn: psycopg.Connection) -> None:
 
 @pytest.fixture(autouse=True)
 def _clean_tables(
-    worker_database_url: str, _volatile_tables: list[str]
+    worker_database_url: str,
+    _volatile_tables: list[str],
+    _content_seed_rows: dict[str, list[dict]],
 ) -> Generator[None, None, None]:
     """Reset volatile tables between tests (Decision 15).
 
     ``TRUNCATE <volatile tables> RESTART IDENTITY CASCADE``: ``CASCADE`` handles
     FK ordering, ``RESTART IDENTITY`` resets identity sequences so id-sensitive
-    assertions stay stable. Seed tables are excluded (their rows persist from the
-    template clone). The fake-session row is re-inserted afterwards because
-    ``sessions`` is volatile.
+    assertions stay stable. Seed tables are excluded from truncation. Editable
+    Content/taxonomy rows are restored from the initial seed snapshot. The fake-session
+    row is re-inserted afterwards because ``sessions`` is volatile.
     """
     with psycopg.connect(worker_database_url, autocommit=True) as conn:
         if _volatile_tables:
@@ -614,6 +699,7 @@ def _clean_tables(
         _insert_fake_session(conn)
         conn.execute(_INVENTORY_SETTINGS_RESEED)
         conn.execute(_DELIVERY_SETTINGS_RESEED)
+        _restore_content_seed_rows(conn, _content_seed_rows)
     yield
 
 

@@ -138,6 +138,7 @@ def cleanup_old_contact_messages(retention_days: int = CONTACT_MESSAGE_RETENTION
             """
             DELETE FROM contact_messages
             WHERE created_at < CURRENT_TIMESTAMP - make_interval(days => %s)
+              AND email_status != 'in_flight'
             """,
             (retention_days,),
         )

@@ -12,7 +12,7 @@ import structlog
 
 from app.config import get_settings
 from app.database import DbConnection, get_db, require_row
-from app.services import object_storage_service
+from app.services import media_storage_alert_service, object_storage_service
 from app.services.image_service import process_image, validate_image_file
 
 logger = structlog.get_logger(__name__)
@@ -157,8 +157,18 @@ def add_image(product_id: str, file_bytes: bytes) -> dict:
             """,
             (image_id, product_id),
         ).fetchone()
+        warning = media_storage_alert_service.queue_fallback_alert(
+            conn,
+            media_kind="image",
+            owner_slug=product_id,
+            media_id=image_id,
+            failure_code=getattr(processed, "storage_failure", None),
+        )
 
-    return _row_to_image(require_row(row, "product_images row missing after insert"))
+    result = _row_to_image(require_row(row, "product_images row missing after insert"))
+    if warning:
+        result["_storage_warning"] = warning
+    return result
 
 
 def delete_image(product_id: str, image_id: str) -> None:

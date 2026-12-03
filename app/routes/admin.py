@@ -59,6 +59,8 @@ from app.models.admin import (
     AdminAlertListResponse,
     AdminAlertResponse,
     DashboardResponse,
+    ErasureRequest,
+    ErasureResult,
     LowStockProductsResponse,
 )
 from app.models.analytics import (
@@ -160,6 +162,7 @@ from app.services import (
     econt_settings_service,
     expense_product_cost_service,
     finance_period_service,
+    gdpr_service,
     product_image_service,
     product_service,
     product_video_service,
@@ -176,6 +179,7 @@ from app.services.email_service import event_for_status, queue_order_email
 from app.services.image_service import (
     MAX_FILE_SIZE,
     ImageProcessingError,
+    ImageStorageError,
     InvalidImageTypeError,
     InvalidProductIdError,
     validate_image_file,
@@ -183,6 +187,7 @@ from app.services.image_service import (
 from app.services.image_service import (
     FileTooLargeError as ImageFileTooLargeError,
 )
+from app.services.media_storage_alert_service import apply_warning_header, video_warning
 from app.services.order_service import (
     ADMIN_ACCOUNTING_FILTERS,
     ADMIN_REVIEW_FILTERS,
@@ -2016,13 +2021,17 @@ async def admin_bulk_discount(body: BulkDiscountRequest) -> BulkDiscountResponse
     description="Get any product by ID regardless of active status.",
     responses={404: {"description": "Product not found"}},
 )
-async def admin_get_product(product_id: str) -> ProductAdminResponse | JSONResponse:
+async def admin_get_product(
+    product_id: str, response: Response
+) -> ProductAdminResponse | JSONResponse:
     """Get any product (active or inactive) by ID."""
     try:
         product = product_service.get_product_admin(product_id)
     except NotFoundError:
         return error_response(404, "NOT_FOUND", "Product not found")
 
+    if product.get("video"):
+        apply_warning_header(response, video_warning(product["video"]))
     return ProductAdminResponse(**product)
 
 
@@ -3625,12 +3634,15 @@ async def admin_upload_product_video(
     summary="Get product video status",
     responses={404: {"description": "Product or video not found"}},
 )
-async def admin_get_product_video(product_id: str) -> ProductVideo | JSONResponse:
+async def admin_get_product_video(
+    product_id: str, response: Response
+) -> ProductVideo | JSONResponse:
     """Return the product video row, including status and failure reason."""
     try:
         video = product_video_service.get_video(product_id)
     except Exception as exc:
         return _video_error_response(exc)
+    apply_warning_header(response, video_warning(video))
     return ProductVideo(**video)
 
 
@@ -3699,6 +3711,7 @@ async def _read_upload_with_limit(file: UploadFile) -> bytes:
 )
 async def admin_append_product_image(
     product_id: str,
+    response: Response,
     file: UploadFile = File(..., description="JPEG or PNG image file"),
 ) -> ProductImage | JSONResponse:
     """Upload and append a processed image to a product gallery.
@@ -3751,6 +3764,10 @@ async def admin_append_product_image(
             "max_product_images",
             "Product already has the maximum number of images",
         )
+    except ImageStorageError as e:
+        result = error_response(503, "media_storage_failed", str(e))
+        apply_warning_header(result, e.storage_warning)
+        return result
     except ImageProcessingError as e:
         error_message = str(e)
         if error_message == "image_dimensions_too_large":
@@ -3764,6 +3781,7 @@ async def admin_append_product_image(
             "image_processing_failed",
             "Image could not be processed. The file may be corrupted.",
         )
+    apply_warning_header(response, image.get("_storage_warning"))
     return ProductImage(**image)
 
 
@@ -3868,3 +3886,48 @@ async def admin_set_primary_product_image(
     except product_image_service.ProductImageNotFoundError:
         return error_response(404, "image_not_found", "Product image not found")
     return ProductImage(**image)
+
+
+@router.post("/gdpr/erasure", response_model=ErasureResult)
+async def admin_erase_customer(
+    body: ErasureRequest,
+    request: Request,
+    admin_user: Annotated[UserResponse | None, Depends(require_admin)],
+) -> ErasureResult | JSONResponse:
+    """Preview or execute an admin-verified customer request with retry progress."""
+    headers = {"Cache-Control": "no-store"}
+    if request.headers.get("content-type", "").split(";", 1)[0].lower() != "application/json":
+        return JSONResponse(
+            status_code=415,
+            headers=headers,
+            content={
+                "error": {
+                    "code": "JSON_REQUIRED",
+                    "message": "Use application/json",
+                    "details": None,
+                }
+            },
+        )
+    try:
+        result = await run_in_threadpool(
+            gdpr_service.erase_data_subject,
+            body,
+            actor_user_id=admin_user.id if admin_user else None,
+        )
+    except gdpr_service.ErasureConflictError as exc:
+        return JSONResponse(
+            status_code=409,
+            headers=headers,
+            content={
+                "error": {
+                    "code": "ERASURE_REQUIRES_REVIEW",
+                    "message": "Review the erasure scope",
+                    "details": exc.result.model_dump(),
+                }
+            },
+        )
+    return JSONResponse(
+        status_code=202 if result.status == "retry_required" else 200,
+        headers=headers,
+        content=result.model_dump(),
+    )

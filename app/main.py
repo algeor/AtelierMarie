@@ -57,6 +57,8 @@ from app.services.analytics_service import (
 from app.services.contact_service import cleanup_old_contact_messages, drain_contact_message_emails
 from app.services.courier_polling_service import poll_due_shipments_from_settings
 from app.services.email_service import drain_email_outbox
+from app.services.gdpr_service import cleanup_payment_rate_limits, retry_pending_erasures
+from app.services.media_storage_alert_service import drain_media_storage_alerts
 from app.services.product_video_service import drain_video_transcodes
 
 logger = structlog.get_logger(__name__)
@@ -102,16 +104,25 @@ def ensure_video_temp_path_is_private(static_path: Path, temp_path: Path) -> Non
 
 def drain_all_email_outboxes() -> int:
     """Drain every durable email queue owned by the app."""
-    return drain_email_outbox() + drain_contact_message_emails()
+    return drain_email_outbox() + drain_contact_message_emails() + drain_media_storage_alerts()
 
 
 def cleanup_runtime_records() -> int:
     """Remove expired runtime records and enforce configured retention windows."""
     settings = get_settings()
-    count = cleanup_expired_sessions() + cleanup_old_contact_messages(
-        settings.contact_message_retention_days
-    )
-    count += cleanup_expired_events(settings.analytics_retention_days)
+    count = 0
+    cleanups = [
+        ("gdpr_retry", retry_pending_erasures),
+        ("sessions", cleanup_expired_sessions),
+        ("contact", lambda: cleanup_old_contact_messages(settings.contact_message_retention_days)),
+        ("analytics", lambda: cleanup_expired_events(settings.analytics_retention_days)),
+        ("payment_rate_limits", cleanup_payment_rate_limits),
+    ]
+    for family, cleanup in cleanups:
+        try:
+            count += cleanup()
+        except Exception:
+            logger.warning("retention_cleanup_failed", family=family)
     return count
 
 
@@ -495,6 +506,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "Authorization"],
+        expose_headers=["X-Session-Rotated", "X-Media-Storage-Warning"],
         max_age=3600,
     )
 

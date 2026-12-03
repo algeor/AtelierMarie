@@ -18,7 +18,7 @@ from app.models.home import (
 )
 from app.models.products import Locale
 from app.responses import error_response
-from app.services import home_service
+from app.services import home_service, media_storage_alert_service
 from app.services.home_service import (
     HomeItemNotFoundError,
     HomeReorderError,
@@ -29,6 +29,7 @@ from app.services.image_service import (
     MAX_FILE_SIZE,
     FileTooLargeError,
     ImageProcessingError,
+    ImageStorageError,
     InvalidImageTypeError,
 )
 
@@ -142,7 +143,7 @@ async def admin_publish_item(
 
 @admin_router.post("/sections/{slug}/image", response_model=HomeSectionAdmin)
 async def admin_upload_section_image(
-    slug: str, file: UploadFile = File(...)
+    slug: str, response: Response, file: UploadFile = File(...)
 ) -> HomeSectionAdmin | JSONResponse:
     try:
         section = home_service.set_section_image(slug, await _read_upload_with_limit(file))
@@ -152,8 +153,13 @@ async def admin_upload_section_image(
         return _error(422, "file_too_large", "File size exceeds maximum of 5MB")
     except InvalidImageTypeError:
         return _error(422, "invalid_image_type", "Unsupported image format")
+    except ImageStorageError as exc:
+        result = _error(503, "media_storage_failed", str(exc))
+        media_storage_alert_service.apply_warning_header(result, exc.storage_warning)
+        return result
     except ImageProcessingError:
         return _error(422, "image_processing_failed", "Image could not be processed")
+    media_storage_alert_service.apply_warning_header(response, section.get("_storage_warning"))
     return HomeSectionAdmin(**section)
 
 
@@ -168,7 +174,7 @@ async def admin_clear_section_image(slug: str) -> HomeSectionAdmin | JSONRespons
 
 @admin_router.post("/sections/{slug}/items/{item_id}/image", response_model=HomeItemAdmin)
 async def admin_upload_item_image(
-    slug: str, item_id: int, file: UploadFile = File(...)
+    slug: str, item_id: int, response: Response, file: UploadFile = File(...)
 ) -> HomeItemAdmin | JSONResponse:
     try:
         item = home_service.set_item_image(slug, item_id, await _read_upload_with_limit(file))
@@ -178,8 +184,13 @@ async def admin_upload_item_image(
         return _error(422, "file_too_large", "File size exceeds maximum of 5MB")
     except InvalidImageTypeError:
         return _error(422, "invalid_image_type", "Unsupported image format")
+    except ImageStorageError as exc:
+        result = _error(503, "media_storage_failed", str(exc))
+        media_storage_alert_service.apply_warning_header(result, exc.storage_warning)
+        return result
     except ImageProcessingError:
         return _error(422, "image_processing_failed", "Image could not be processed")
+    media_storage_alert_service.apply_warning_header(response, item.get("_storage_warning"))
     return HomeItemAdmin(**item)
 
 

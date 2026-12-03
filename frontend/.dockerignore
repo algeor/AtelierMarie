@@ -1,9 +1,34 @@
+# Dependencies and build output are produced inside the image
 node_modules
 .next
 .next-build
 .next-dev
-npm-debug.log
-.env*.local
+out
+*.tsbuildinfo
+
+# Local environment and tooling
+.env
+.env.*
+secrets
 .git
+.github
+**/.codex
+**/.claude
+**/.agents
+**/.idea
+**/.tmp
+**/.playwright-mcp
+.DS_Store
+**/AGENTS.md
+**/CLAUDE.md
+*.log
 Dockerfile
 .dockerignore
+
+# Tests, reports, and documentation
+__tests__
+coverage
+test-results
+playwright-report
+qa-artifacts
+README.md

@@ -2192,6 +2192,43 @@ export async function getProduct(
   return toPublicProduct(product, _locale);
 }
 
+export async function getProductRecommendations(
+  productId: string,
+  locale?: string,
+  limit = 4,
+): Promise<ProductListResponse> {
+  await delay();
+  if (!Number.isInteger(limit) || limit < 1) {
+    mockError("VALIDATION_ERROR", "Recommendation limit must be a positive integer");
+  }
+  limit = Math.min(limit, 12);
+  const source = MOCK_PRODUCTS.find((p) => p.id === productId && p.is_active);
+  if (!source) mockError("NOT_FOUND", "Product not found");
+  const sourceLabels = new Set(source.labels.map((label) => label.slug));
+  const ranked = MOCK_PRODUCTS.filter((p) => p.is_active && p.id !== productId)
+    .map((product) => {
+      const sameType = Boolean(source.product_type && product.product_type === source.product_type);
+      const sameCategory = Boolean(source.category && product.category === source.category);
+      const shared = new Set(product.labels.map((label) => label.slug).filter((slug) => sourceLabels.has(slug))).size;
+      return {
+        product,
+        related: Number(sameType || sameCategory || shared > 0),
+        score: Number(sameType) * 50 + Number(sameCategory) * 20
+          + Math.min(shared, 3) * 6 + 4 + Number(product.stock > 0) * 2
+          + Number(product.is_featured),
+      };
+    })
+    .sort((a, b) => b.related - a.related || b.score - a.score
+      || (a.product.created_at < b.product.created_at ? 1 : a.product.created_at > b.product.created_at ? -1 : 0)
+      || (a.product.id < b.product.id ? -1 : a.product.id > b.product.id ? 1 : 0));
+  return {
+    products: ranked.slice(0, limit).map(({ product }) => toPublicProduct(product, locale)),
+    total: ranked.length,
+    page: 1,
+    limit,
+  };
+}
+
 export async function getSavedProducts(
   locale?: string,
   page = 1,

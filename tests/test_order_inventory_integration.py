@@ -193,10 +193,12 @@ def test_cancellation_reverses_each_sale_issue_after_fulfillment_ready(ledger_co
     sale_issues = [row for row in rows if row["movement_type"] == "sale_issue"]
     reversals = [row for row in rows if row["movement_type"] == "cancellation_reversal"]
 
-    assert [row["quantity_delta"] for row in sale_issues] == [-2.0, -1.0]
-    assert [row["quantity_delta"] for row in reversals] == [1.0, 2.0]
-    assert {row["reversal_of_movement_id"] for row in reversals} == {
-        row["id"] for row in sale_issues
+    # Reversals share a transaction timestamp; their random IDs do not define
+    # an order. Verify each reversal's source and quantity instead.
+    assert len(sale_issues) == len(reversals) == 2
+    assert sorted(row["quantity_delta"] for row in sale_issues) == [-2.0, -1.0]
+    assert {row["reversal_of_movement_id"]: row["quantity_delta"] for row in reversals} == {
+        row["id"]: -row["quantity_delta"] for row in sale_issues
     }
 
 

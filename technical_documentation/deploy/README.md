@@ -10,6 +10,7 @@ Reference config and notes for deploying AtelierMarie to the target host
 | `nginx-ratelimit.conf` | Nginx `limit_req_zone` / `map` directives (http context) plus a commented example `server { }` block with `limit_req`, custom 429 handler, and reverse-proxy setup. |
 | `free-deployment-plan.md` | Narrative plan for the Oracle Cloud Free Tier deployment (VPS sizing, systemd units, backup strategy). |
 | `docker-deployment.md` | Docker Compose deployment path for a VPS, with host Nginx, persistent volumes, env setup, updates, and backups. |
+| [econt-integration.md](econt-integration.md) | Econt credentials, demo verification, production enablement, and rollback. |
 | `vps-launch-and-stress-test-plan.md` | Netcup/VPS launch checklist plus live stress-test plan and capacity assumptions. |
 | `cookie-inventory-cron.example` | Example post-deploy/cron command that refreshes Cookie Policy inventory from the live storefront audit. |
 
@@ -92,7 +93,7 @@ configuration health reports live keys and a webhook secret.
 
 Before enabling live card payments, verify local webhook handling with Stripe CLI
 and repeat the same flow against the production webhook endpoint after deployment.
-The local verification command record is in `docs/test-plans/payment-integration.md`.
+The local verification command record is in `technical_documentation/testing/test-plans/payment-integration.md`.
 
 ### Memory headroom
 

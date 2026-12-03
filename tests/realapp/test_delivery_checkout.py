@@ -50,7 +50,7 @@ async def order_client(app, order_session_id) -> AsyncClient:
     """AsyncClient carrying the pre-seeded session cookie."""
     settings = get_settings()
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as c:
+    async with AsyncClient(transport=transport, base_url="https://test") as c:
         c.cookies.set(settings.session_cookie_name, order_session_id)
         yield c
 
