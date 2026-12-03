@@ -9,6 +9,7 @@ import { ProductGallery } from "@/components/products/ProductGallery";
 import { PriceDisplay } from "@/components/products/PriceDisplay";
 import { SaveProductButton } from "@/components/products/SaveProductButton";
 import { Badge } from "@/components/ui/Badge";
+import { PurchaseAssurance } from "@/components/commerce/PurchaseAssurance";
 import { AddToCartSection } from "@/components/products/AddToCartSection";
 import { ProductSocialSection } from "@/components/products/ProductSocialSection";
 import { ProductRecommendations } from "@/components/products/ProductRecommendations";
@@ -83,7 +84,7 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
   ].filter((row) => hasLegalIdentityValue(row.value));
 
   return (
-    <main className="editorial-band px-4 py-10 text-text sm:px-6 lg:px-8 lg:py-16">
+    <main className="editorial-band px-4 py-6 text-text sm:px-6 lg:px-8 lg:py-16">
       <script
         nonce={nonce}
         type="application/ld+json"
@@ -95,20 +96,12 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
         category={product.category}
         valueCents={product.effective_price_cents}
       />
-      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-10 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,0.85fr)] lg:gap-14">
-        {/* Product Image */}
-        <ProductGallery
-          name={product.name}
-          images={product.images}
-          video={product.video}
-          primaryImageUrl={product.primary_image_url}
-        />
-
-        {/* Product Details */}
-        <div className="flex flex-col gap-6 lg:pt-6">
-          <div>
+      <div className="mx-auto grid max-w-7xl grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,0.85fr)] lg:gap-x-14">
+        {/* Keep one purchase section; desktop places its controls after the description. */}
+        <div className="flex flex-col gap-4 lg:contents">
+          <div className="min-w-0 lg:col-start-2 lg:row-start-1 lg:pt-6">
             <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:gap-4">
-              <h1 className="min-w-0 font-heading text-4xl leading-tight text-text md:text-5xl">
+              <h1 className="min-w-0 break-words font-heading text-3xl leading-tight text-text md:text-5xl">
                 {product.name}
               </h1>
               <SaveProductButton
@@ -117,13 +110,43 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
                 className="shrink-0"
               />
             </div>
-            <p className="mt-4 text-2xl font-medium text-muted">
+            <p className="mt-3 text-2xl font-medium text-muted lg:mt-4">
               <PriceDisplay
                 product={product}
                 className="text-2xl font-medium text-muted"
               />
             </p>
-            <div className="mt-3 flex flex-wrap gap-2">
+            <p className="mt-2 text-sm leading-6 text-muted lg:hidden">
+              {!product.can_order
+                ? t("outOfStock")
+                : product.available_now
+                  ? t("inStock")
+                  : t("craftedLaterShort")}
+            </p>
+          </div>
+
+          <AddToCartSection
+            productId={product.id}
+            canOrder={product.can_order}
+            availableNow={product.available_now}
+            shipsWhenComplete={product.ships_when_complete}
+            className="lg:col-start-2 lg:row-start-3"
+          />
+        </div>
+
+        <div className="min-w-0 lg:col-start-1 lg:row-start-1 lg:row-span-6">
+          <ProductGallery
+            name={product.name}
+            images={product.images}
+            video={product.video}
+            primaryImageUrl={product.primary_image_url}
+          />
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-6 lg:contents">
+          <PurchaseAssurance className="lg:col-start-2 lg:row-start-4" />
+          <div className="flex min-w-0 flex-col gap-6 lg:col-start-2 lg:row-start-2">
+            <div className="flex flex-wrap gap-2">
               {product.product_type_name && (
                 <Badge>{product.product_type_name}</Badge>
               )}
@@ -137,46 +160,37 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
                 </span>
               ))}
             </div>
+            {product.description && (
+              <p className="max-w-prose text-base leading-7 text-muted">
+                {product.description}
+              </p>
+            )}
+
+            {product.materials && (
+              <div>
+                <h2 className="mb-2 font-heading text-lg text-text">
+                  {t("materials")}
+                </h2>
+                <p className="text-sm leading-6 text-muted">
+                  {product.materials}
+                </p>
+              </div>
+            )}
+
+            {product.days_to_craft !== null && (
+              <div>
+                <h2 className="mb-2 font-heading text-lg text-text">
+                  {t("craftingTime")}
+                </h2>
+                <p className="text-sm leading-6 text-muted">
+                  {t("craftingTimeDays", { count: product.days_to_craft })}
+                </p>
+              </div>
+            )}
           </div>
 
-          {product.description && (
-            <p className="max-w-prose text-base leading-7 text-muted">
-              {product.description}
-            </p>
-          )}
-
-          {product.materials && (
-            <div>
-              <h2 className="mb-2 font-heading text-lg text-text">
-                {t("materials")}
-              </h2>
-              <p className="text-sm leading-6 text-muted">
-                {product.materials}
-              </p>
-            </div>
-          )}
-
-          {product.days_to_craft !== null && (
-            <div>
-              <h2 className="mb-2 font-heading text-lg text-text">
-                {t("craftingTime")}
-              </h2>
-              <p className="text-sm leading-6 text-muted">
-                {t("craftingTimeDays", { count: product.days_to_craft })}
-              </p>
-            </div>
-          )}
-
-          {/* Add to Cart section */}
-          <AddToCartSection
-            productId={product.id}
-            canOrder={product.can_order}
-            availableNow={product.available_now}
-            shipsWhenComplete={product.ships_when_complete}
-          />
-
           <section
-            className="editorial-paper-panel rounded-brand p-5"
+            className="editorial-paper-panel rounded-brand p-5 lg:col-start-2 lg:row-start-5"
             aria-labelledby="product-safety-heading"
           >
             <h2
@@ -219,7 +233,7 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
             )}
           </section>
 
-          <div className="editorial-note-panel rounded-brand p-5">
+          <div className="editorial-note-panel rounded-brand p-5 lg:col-start-2 lg:row-start-6">
             <h2 className="text-sm font-medium text-text">
               {t("faqLinksTitle")}
             </h2>

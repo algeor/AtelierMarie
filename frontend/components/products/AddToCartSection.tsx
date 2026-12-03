@@ -5,16 +5,17 @@ import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { useCart } from "@/contexts/CartContext";
 import { Button } from "@/components/ui/Button";
-import { PurchaseAssurance } from "@/components/commerce/PurchaseAssurance";
 import { QuantitySelector } from "./QuantitySelector";
 import { ApiError } from "@/lib/api-client";
 import { useLocalizedError } from "@/lib/useLocalizedError";
+import { cn } from "@/lib/utils";
 
 interface AddToCartSectionProps {
   productId: string;
   canOrder?: boolean;
   availableNow?: boolean;
   shipsWhenComplete?: boolean;
+  className?: string;
 }
 
 export function AddToCartSection({
@@ -22,6 +23,7 @@ export function AddToCartSection({
   canOrder = true,
   availableNow = true,
   shipsWhenComplete = true,
+  className,
 }: AddToCartSectionProps) {
   const t = useTranslations("products");
   const getLocalizedError = useLocalizedError();
@@ -58,7 +60,7 @@ export function AddToCartSection({
   }
 
   return (
-    <div className="flex flex-col gap-4 border-t editorial-divider pt-5">
+    <div className={cn("flex flex-col gap-3 border-t editorial-divider pt-4 lg:gap-4 lg:pt-5", className)}>
       <QuantitySelector
         quantity={quantity}
         onQuantityChange={(quantity) => {
@@ -91,8 +93,6 @@ export function AddToCartSection({
           {error}
         </p>
       )}
-
-      <PurchaseAssurance />
 
       <Link
         href="/faq#care"

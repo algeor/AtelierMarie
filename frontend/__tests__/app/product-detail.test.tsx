@@ -71,6 +71,10 @@ vi.mock("@/components/products/AddToCartSection", () => ({
   AddToCartSection: () => <button>Add to Cart</button>,
 }));
 
+vi.mock("@/components/commerce/PurchaseAssurance", () => ({
+  PurchaseAssurance: () => <section aria-label="Purchase assurance" />,
+}));
+
 vi.mock("@/components/products/ProductSocialSection", () => ({
   ProductSocialSection: () => <div data-testid="product-social" />,
 }));

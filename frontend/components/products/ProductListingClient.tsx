@@ -622,9 +622,9 @@ export function ProductListingClient({
   );
 
   return (
-    <section className="editorial-band px-4 py-12 text-text sm:px-6 lg:px-8 lg:py-16">
+    <section className="editorial-band px-4 py-2 text-text sm:px-6 sm:py-12 lg:px-8 lg:py-16">
       <div className="mx-auto max-w-7xl">
-        <div className="mb-7 sm:mb-9">
+        <div className="mb-1 sm:mb-9">
           <h1 className="font-heading text-4xl tracking-tight text-text sm:text-5xl lg:text-6xl">
             {t("title")}
           </h1>
@@ -633,7 +633,7 @@ export function ProductListingClient({
         <div
           role="group"
           aria-label={t("filterProductType")}
-          className="mb-5 flex gap-x-7 overflow-x-auto pb-1 sm:flex-wrap sm:gap-y-1 sm:overflow-visible"
+          className="mb-1 flex gap-x-7 overflow-x-auto pb-1 sm:mb-5 sm:flex-wrap sm:gap-y-1 sm:overflow-visible"
         >
           <button
             type="button"
@@ -669,7 +669,7 @@ export function ProductListingClient({
           ))}
         </div>
 
-        <div className="mb-6 flex flex-col gap-3 border-b editorial-divider pb-3 md:flex-row md:items-center md:justify-between md:gap-8 md:pb-5">
+        <div className="mb-1 flex flex-col gap-1 border-b editorial-divider pb-1 sm:mb-6 sm:gap-3 sm:pb-3 md:flex-row md:items-center md:justify-between md:gap-8 md:pb-5">
           <div className="flex w-full items-center gap-3 border-b editorial-divider md:max-w-sm">
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -808,12 +808,12 @@ export function ProductListingClient({
             </div>
           )}
 
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div className="mb-1 flex flex-nowrap items-center justify-between gap-3 sm:mb-6 sm:flex-wrap">
             <div
               aria-live="polite"
               aria-busy={isPending}
               role="status"
-              className="text-sm text-muted"
+              className="min-w-0 text-sm text-muted"
             >
               {t("resultsSummary", { shown: products.length, total })}
             </div>
