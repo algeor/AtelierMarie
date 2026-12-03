@@ -1,6 +1,7 @@
-import { screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminAnalyticsPage from "@/app/[locale]/admin/analytics/page";
+import { getAdminAnalyticsSummary, getAdminAnalyticsProducts } from "@/lib/api";
 import { renderWithIntl } from "../../test-utils";
 
 vi.mock("@/lib/api", () => ({
@@ -47,6 +48,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 describe("AdminAnalyticsPage", () => {
+  beforeEach(() => vi.clearAllMocks());
   it("renders summary, funnel, product, coverage, health, and export states", async () => {
     renderWithIntl(<AdminAnalyticsPage />);
 
@@ -60,4 +62,59 @@ describe("AdminAnalyticsPage", () => {
     expect(screen.getByText("Lavender")).toBeInTheDocument();
     expect(screen.getByText("Delivery methods")).toBeInTheDocument();
   });
+
+  it("shows a retriable failure instead of empty metrics when loading fails", async () => {
+    vi.mocked(getAdminAnalyticsSummary).mockRejectedValueOnce(new Error("Unavailable"));
+    renderWithIntl(<AdminAnalyticsPage />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not");
+    expect(screen.queryByText("Visitors counted")).not.toBeInTheDocument();
+    expect(screen.queryByText("No analytics events in this date range.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Lavender")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(getAdminAnalyticsSummary).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a successful empty state only after loading succeeds", async () => {
+    vi.mocked(getAdminAnalyticsProducts).mockResolvedValueOnce({ products: [] });
+    renderWithIntl(<AdminAnalyticsPage />);
+    expect(await screen.findByText("Visitors counted")).toBeInTheDocument();
+    expect(screen.queryByText("Lavender")).not.toBeInTheDocument();
+    expect(screen.getByText("No analytics events in this date range.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("hides previous-date metrics after a date change fails and retries the selected dates", async () => {
+    renderWithIntl(<AdminAnalyticsPage />);
+    await screen.findByText("Lavender");
+    vi.mocked(getAdminAnalyticsSummary).mockRejectedValueOnce(new Error("Unavailable"));
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2026-06-01" } });
+    expect(screen.queryByText("Lavender")).not.toBeInTheDocument();
+    await screen.findByRole("alert");
+    expect(screen.queryByText("Visitors counted")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("Lavender");
+    expect(getAdminAnalyticsSummary).toHaveBeenLastCalledWith("2026-06-01", expect.any(String));
+  });
+
+  it.each(["success", "failure"])("ignores an earlier date request's late %s", async (outcome) => {
+    renderWithIntl(<AdminAnalyticsPage />);
+    await screen.findByText("Lavender");
+    const baseline = await vi.mocked(getAdminAnalyticsSummary).mock.results[0]!.value;
+    let resolve!: (value: typeof baseline) => void;
+    let reject!: (reason: Error) => void;
+    vi.mocked(getAdminAnalyticsSummary).mockImplementationOnce(() => new Promise((yes, no) => { resolve = yes; reject = no; }));
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2026-06-01" } });
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2026-06-02" } });
+    await screen.findByText("Lavender");
+    await act(async () => {
+      if (outcome === "success") resolve({ ...baseline, health: { ...baseline.health, duckdb_load_status: "STALE" } });
+      else reject(new Error("Earlier request failed"));
+    });
+    expect(screen.queryByText("STALE")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("Lavender")).toBeInTheDocument();
+  });
+
 });

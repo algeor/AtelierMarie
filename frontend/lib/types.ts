@@ -1221,6 +1221,12 @@ export type ProductCostReviewStatus =
   "estimate" | "reviewed" | "accountant_reviewed" | "archived";
 export type ProductCostComponentType =
   "material" | "packaging" | "labor" | "overhead" | "waste" | "other";
+export interface AdminOrderQueryOptions {
+  search?: string;
+  createdFrom?: string;
+  createdBefore?: string;
+}
+
 export type AdminOrderAccountingFilter =
   | "missing_document_reference"
   | "unresolved_exception"

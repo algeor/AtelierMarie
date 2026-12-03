@@ -2026,14 +2026,16 @@ def list_orders_admin(
     finance_period_id: str | None = None,
     page: int = 1,
     limit: int = 20,
+    search: str | None = None,
+    created_from: datetime | None = None,
+    created_before: datetime | None = None,
 ) -> OrderListData:
-    """List all orders with optional status/payment_status filter (admin — no ownership check).
+    """Search and paginate orders (admin — no ownership check).
 
-    Pagination values are clamped to MAX_PAGE/MAX_LIMIT bounds.
+    Page size is bounded; all positive admin pages remain reachable.
     """
     if page < 1:
         page = 1
-    page = min(page, MAX_PAGE)
     if limit < 1:
         limit = 1
     limit = min(limit, MAX_LIMIT)
@@ -2042,6 +2044,28 @@ def list_orders_admin(
 
     conditions = []
     params: list = []
+    if search and search.strip():
+        escaped = search.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        conditions.append(
+            """
+            concat_ws(' ', id, NULLIF(order_number, ''), customer_email,
+                NULLIF(customer_name, ''), status, payment_status, payment_method,
+                (SELECT string_agg(detail.value #>> '{}', ' ' ORDER BY detail.position)
+                 FROM json_each(CASE
+                     WHEN delivery_details IS JSON OBJECT
+                     THEN delivery_details::json ELSE '{}'::json END)
+                     WITH ORDINALITY AS detail(key, value, position)
+                 WHERE json_typeof(detail.value) IN ('string', 'number'))
+            ) ILIKE %s ESCAPE '\\'
+            """
+        )
+        params.append(f"%{escaped}%")
+    if created_from is not None:
+        conditions.append("created_at >= %s")
+        params.append(created_from)
+    if created_before is not None:
+        conditions.append("created_at < %s")
+        params.append(created_before)
     if status is not None:
         conditions.append("status = %s")
         params.append(status)
@@ -2296,7 +2320,8 @@ def list_orders_admin(
     )["count"]
 
     rows = conn.execute(
-        f"SELECT id FROM orders {where_clause} ORDER BY created_at DESC LIMIT %s OFFSET %s",
+        f"SELECT id FROM orders {where_clause} "
+        "ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s",
         [*params, limit, offset],
     ).fetchall()
 

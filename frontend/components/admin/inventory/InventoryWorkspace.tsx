@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type FormEvent, type ReactElement, type ReactNode, cloneElement, useCallback, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
@@ -34,6 +34,7 @@ import {
   reviewRecipe,
   updateInventoryValuationSettings,
 } from "@/lib/api";
+import { useInventoryResource } from "./useInventoryResource";
 import { ApiError } from "@/lib/api-client";
 import { cn, formatPrice } from "@/lib/utils";
 import { Badge } from "@/components/ui/Badge";
@@ -45,12 +46,9 @@ import type {
   InventoryExceptionResponse,
   InventoryMovementResponse,
   InventoryValuationSettingsResponse,
-  MaterialDetailResponse,
   MaterialMovementType,
-  MaterialResponse,
   MaterialUom,
   ProductionBatchResponse,
-  RecipeVersionResponse,
   ValuationLayerResponse,
 } from "@/lib/types";
 
@@ -58,12 +56,58 @@ export type InventoryTab = "materials" | "recipes" | "batches" | "valuation" | "
 
 interface InventoryWorkspaceProps {
   initialTab?: InventoryTab;
+  valuationView?: "overview" | "layers" | "cogs" | "exceptions";
 }
 
 const TABS: InventoryTab[] = ["materials", "recipes", "batches", "valuation", "movements"];
 const UOMS: MaterialUom[] = ["g", "kg", "ml", "l", "piece", "pcs", "unit", "m", "cm"];
 const MATERIAL_MOVEMENTS: MaterialMovementType[] = ["adjustment", "spoilage", "write_off", "stock_count_correction"];
 const INVENTORY_LABEL_KEYS = new Set([
+  "missing_receipt_evidence",
+  "missing_supplier_lot",
+  "missing_expiry_metadata",
+  "missing_unit_cost",
+
+  "unreviewed",
+  "not_reviewed",
+  "needs_review",
+  "rejected",
+  "reversed",
+  "invalid",
+  "valid",
+  "incomplete",
+  "receipt",
+  "material_receipt",
+  "opening_balance",
+  "production_batch",
+  "production_consumption",
+  "production_output",
+  "return_restock",
+  "return_write_off",
+  "cancellation_reversal",
+  "sale_issue",
+  "order",
+  "order_item",
+  "product",
+  "inventory_movement",
+  "info",
+  "open",
+  "resolved",
+  "waived",
+  "insufficient_materials",
+  "insufficient_material_lot_quantity",
+  "material_usage_variance",
+  "expired_material_use",
+  "missing_material_cost",
+  "produced_quantity_variance",
+  "fifo_requires_lot_discipline",
+  "missing_opening_balance_value",
+  "missing_source_cost",
+  "missing_cogs_cost",
+  "unreviewed_inventory_settings",
+  "unreviewed_opening_balance",
+  "negative_on_hand",
+  "missing_active_recipe",
   "accountant_reviewed",
   "active",
   "adjustment",
@@ -217,14 +261,36 @@ function Field({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-function FormField({ label, info, help, children, className }: { label: string; info?: string; help?: string; children: ReactNode; className?: string }) {
-  const content = info ?? help;
+function FormField({ label, info, help, children, className }: { label: string; info?: string; help?: string; children: ReactElement<{ id?: string; name?: string; "aria-describedby"?: string }>; className?: string }) {
+  const generatedId = useId();
+  const t = useTranslations("admin.inventory");
+  const id = children.props.id ?? generatedId;
+  const name = children.props.name ?? "";
+  const moneyHint = name.endsWith("_cents") ? t("minorUnitHint") : name.endsWith("_amount") ? t("decimalAmountHint") : null;
   return (
     <div className={className}>
-      <AdminFieldLabel info={content}>{label}</AdminFieldLabel>
-      {children}
+      <AdminFieldLabel htmlFor={id} info={info ?? help}>{label}</AdminFieldLabel>
+      {cloneElement(children, { id, "aria-describedby": [children.props["aria-describedby"], moneyHint ? id + "-units" : null].filter(Boolean).join(" ") || undefined })}
+      {moneyHint && <p id={id + "-units"} className="mt-1 text-xs text-soft-brown">{moneyHint}</p>}
     </div>
   );
+}
+
+function ResourceSection({ title, resource, children }: {
+  title: string;
+  resource: { data?: unknown; loading: boolean; error: string | null; reload: () => Promise<void> };
+  children: ReactNode;
+}) {
+  const t = useTranslations("admin.inventory");
+  return <section aria-label={title} className="space-y-3" aria-busy={resource.loading}>
+    {resource.error && <div role="alert" className="rounded-brand border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+      <p>{t("sectionUnavailable", { section: title })} {resource.error}</p>
+      {resource.data !== undefined && <p>{t("staleData")}</p>}
+      <Button type="button" variant="secondary" className="mt-2" onClick={() => void resource.reload()}>{t("retrySection", { section: title })}</Button>
+    </div>}
+    {resource.loading && (resource.data === undefined ? <Skeleton className="h-32 w-full" /> : <p className="text-sm text-soft-brown">{t("refreshing")}</p>)}
+    {resource.data !== undefined && children}
+  </section>;
 }
 
 function CheckboxField({ name, label, info, defaultChecked }: { name: string; label: string; info: string; defaultChecked?: boolean }) {
@@ -247,7 +313,7 @@ function textareaClass() {
   return "min-h-24 w-full rounded-brand border border-champagne-beige bg-cream px-3 py-2 text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown";
 }
 
-export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorkspaceProps) {
+export function InventoryWorkspace({ initialTab = "materials", valuationView = "overview" }: InventoryWorkspaceProps) {
   const t = useTranslations("admin.inventory");
   const tAdmin = useTranslations("admin");
   const locale = useLocale();
@@ -260,19 +326,29 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
   const urlSourceId = searchParams.get("source_id") || "";
   const urlTargetType = searchParams.get("target_type") || "";
   const urlTargetId = searchParams.get("target_id") || "";
-  const [activeTab, setActiveTab] = useState<InventoryTab>(initialTab);
-  const [materials, setMaterials] = useState<MaterialResponse[]>([]);
-  const [selectedMaterialId, setSelectedMaterialId] = useState(
-    searchParams.get("material_id") || (urlItemType === "material" ? urlItemId : ""),
-  );
-  const [materialDetail, setMaterialDetail] = useState<MaterialDetailResponse | null>(null);
-  const [recipes, setRecipes] = useState<RecipeVersionResponse[]>([]);
+  const activeTab = initialTab;
+  const urlMaterialId = searchParams.get("material_id") || (urlItemType === "material" ? urlItemId : "");
+  const [selectedMaterialId, setSelectedMaterialId] = useState(urlMaterialId);
+  const [selectionQuery, setSelectionQuery] = useState(urlMaterialId);
+  // Next.js preserves the page during query-only navigation. Synchronize before
+  // committing that navigation so the previous material never remains actionable.
+  if (selectionQuery !== urlMaterialId) {
+    setSelectionQuery(urlMaterialId);
+    setSelectedMaterialId(urlMaterialId);
+  }
+  const [detailRevision, setDetailRevision] = useState(0);
   const [recipeStatus, setRecipeStatus] = useState("");
-  const [batches, setBatches] = useState<ProductionBatchResponse[]>([]);
   const [batchStatus, setBatchStatus] = useState("");
-  const [settings, setSettings] = useState<InventoryValuationSettingsResponse | null>(null);
-  const [movements, setMovements] = useState<InventoryMovementResponse[]>([]);
-  const [movementTotal, setMovementTotal] = useState(0);
+  const urlMovementFilters = {
+    itemType: urlItemType || "" as const,
+    itemId: urlItemId,
+    sourceType: urlSourceType,
+    sourceId: urlSourceId,
+    orderId: urlOrderId,
+    movementType: searchParams.get("movement_type") || "",
+  };
+  const movementQueryKey = JSON.stringify(urlMovementFilters);
+  const [movementQuery, setMovementQuery] = useState(movementQueryKey);
   const [movementFilters, setMovementFilters] = useState<{
     itemType: "" | "material" | "finished_good";
     itemId: string;
@@ -280,28 +356,62 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
     sourceId: string;
     orderId: string;
     movementType: string;
-  }>({
-    itemType: urlItemType || "",
-    itemId: urlItemId,
-    sourceType: urlSourceType,
-    sourceId: urlSourceId,
-    orderId: urlOrderId,
-    movementType: searchParams.get("movement_type") || "",
-  });
-  const [valuationLayers, setValuationLayers] = useState<ValuationLayerResponse[]>([]);
-  const [cogsRows, setCogsRows] = useState<CogsLedgerResponse[]>([]);
-  const [exceptions, setExceptions] = useState<InventoryExceptionResponse[]>([]);
+  }>(urlMovementFilters);
+  if (movementQuery !== movementQueryKey) {
+    setMovementQuery(movementQueryKey);
+    setMovementFilters(urlMovementFilters);
+  }
   const [closePreview, setClosePreview] = useState<InventoryClosePreviewResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const actionInProgress = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-
-  const selectedMaterial = useMemo(
-    () => materials.find((material) => material.id === selectedMaterialId) ?? null,
-    [materials, selectedMaterialId],
-  );
+  const failure = t("loadError");
+  const materialsResource = useInventoryResource("materials", () => listMaterials({ limit: 250 }), failure);
+  const recipesResource = useInventoryResource("recipes:" + recipeStatus, () => listRecipes({ status: recipeStatus || undefined }), failure);
+  const batchesResource = useInventoryResource("batches:" + batchStatus, () => listProductionBatches({ status: batchStatus || undefined }), failure);
+  const settingsResource = useInventoryResource("settings", getInventoryValuationSettings, failure);
+  const movementsResource = useInventoryResource(JSON.stringify(["movements", movementFilters]), () => listInventoryMovements({
+    itemType: movementFilters.itemType || undefined,
+    itemId: movementFilters.itemId || undefined,
+    sourceType: movementFilters.sourceType || undefined,
+    sourceId: movementFilters.sourceId || undefined,
+    orderId: movementFilters.orderId || undefined,
+    movementType: movementFilters.movementType || undefined,
+    limit: 100,
+  }), failure);
+  const layersResource = useInventoryResource(JSON.stringify(["layers", urlItemType, urlItemId]), () => listValuationLayers({ itemType: urlItemType || undefined, itemId: urlItemId || undefined }), failure);
+  const cogsResource = useInventoryResource(JSON.stringify(["cogs", urlProductId, urlOrderId]), () => listCogsRows({ productId: urlProductId || undefined, orderId: urlOrderId || undefined }), failure);
+  const exceptionsResource = useInventoryResource(JSON.stringify(["exceptions", urlTargetType, urlTargetId, urlSourceType, urlSourceId, urlOrderId]), () => listInventoryExceptions({
+    targetType: urlTargetType || undefined,
+    targetId: urlTargetId || undefined,
+    sourceType: urlSourceType || undefined,
+    sourceId: urlSourceId || undefined,
+    orderId: urlOrderId || undefined,
+  }), failure);
+  const detailResource = useInventoryResource(selectedMaterialId ? selectedMaterialId + ":" + detailRevision : null, async () => {
+    const detail = await getMaterial(selectedMaterialId);
+    if (detail.id !== selectedMaterialId) throw new Error(t("materialMismatch"));
+    return detail;
+  }, failure);
+  const materials = materialsResource.data?.materials ?? [];
+  const recipes = recipesResource.data?.recipes ?? [];
+  const batches = batchesResource.data?.batches ?? [];
+  const settings = settingsResource.data;
+  const movements = movementsResource.data?.movements ?? [];
+  const movementTotal = movementsResource.data?.total ?? 0;
+  const valuationLayers = layersResource.data?.layers ?? [];
+  const cogsRows = cogsResource.data?.rows ?? [];
+  const exceptions = exceptionsResource.data ?? [];
+  const materialDetail = detailResource.data?.id === selectedMaterialId ? detailResource.data : null;
+  const canMutateMaterial = detailResource.ready && materialDetail !== null && !busyAction;
+  const canUseSettings = settingsResource.ready && !busyAction;
+  const currentSelection = useRef(selectedMaterialId);
+  currentSelection.current = selectedMaterialId;
+  function selectMaterial(id: string) {
+    currentSelection.current = id;
+    setSelectedMaterialId(id);
+  }
 
   const labelFor = useCallback(
     (value: string | null | undefined): string => {
@@ -321,94 +431,25 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
     [labelFor],
   );
 
-  const loadWorkspace = useCallback(async (soft = false) => {
-    if (soft) setIsRefreshing(true);
-    else setIsLoading(true);
-    setError(null);
-    try {
-      const [materialData, recipeData, batchData, settingsData, movementData, layerData, cogsData, exceptionData] = await Promise.all([
-        listMaterials({ limit: 250 }),
-        listRecipes({ status: recipeStatus || undefined }),
-        listProductionBatches({ status: batchStatus || undefined }),
-        getInventoryValuationSettings(),
-        listInventoryMovements({
-          itemType: movementFilters.itemType || undefined,
-          itemId: movementFilters.itemId || undefined,
-          sourceType: movementFilters.sourceType || undefined,
-          sourceId: movementFilters.sourceId || undefined,
-          orderId: movementFilters.orderId || undefined,
-          movementType: movementFilters.movementType || undefined,
-          limit: 100,
-        }),
-        listValuationLayers({
-          itemType: urlItemType || undefined,
-          itemId: urlItemId || undefined,
-        }),
-        listCogsRows({
-          productId: urlProductId || undefined,
-          orderId: urlOrderId || undefined,
-        }),
-        listInventoryExceptions({
-          targetType: urlTargetType || undefined,
-          targetId: urlTargetId || undefined,
-          sourceType: urlSourceType || undefined,
-          sourceId: urlSourceId || undefined,
-          orderId: urlOrderId || undefined,
-        }),
-      ]);
-      setMaterials(materialData.materials);
-      setRecipes(recipeData.recipes);
-      setBatches(batchData.batches);
-      setSettings(settingsData);
-      setMovements(movementData.movements);
-      setMovementTotal(movementData.total);
-      setValuationLayers(layerData.layers);
-      setCogsRows(cogsData.rows);
-      setExceptions(exceptionData);
-    } catch (err) {
-      setError(errorMessage(err, t("loadError")));
-    } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
-    }
-  }, [batchStatus, movementFilters, recipeStatus, t, urlItemId, urlItemType, urlOrderId, urlProductId, urlSourceId, urlSourceType, urlTargetId, urlTargetType]);
-
-  useEffect(() => {
-    loadWorkspace(false);
-  }, [loadWorkspace]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!selectedMaterialId) {
-      setMaterialDetail(null);
-      return;
-    }
-    getMaterial(selectedMaterialId)
-      .then((data) => {
-        if (!cancelled) setMaterialDetail(data);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(errorMessage(err, t("loadError")));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedMaterialId, t]);
-
   async function runAction(actionKey: string, action: () => Promise<void>, message = t("saved")) {
+    if (actionInProgress.current) return;
+    actionInProgress.current = true;
     setBusyAction(actionKey);
     setError(null);
     setSuccess(null);
     try {
       await action();
-      await loadWorkspace(true);
-      if (selectedMaterialId) {
-        setMaterialDetail(await getMaterial(selectedMaterialId));
-      }
       setSuccess(message);
+      setDetailRevision((revision) => revision + 1);
+      // Refresh failures belong to their sections; a successful mutation stays successful.
+      void Promise.all([
+        materialsResource.reload(), recipesResource.reload(), batchesResource.reload(), settingsResource.reload(),
+        movementsResource.reload(), layersResource.reload(), cogsResource.reload(), exceptionsResource.reload(),
+      ]);
     } catch (err) {
       setError(errorMessage(err, t("saveError")));
     } finally {
+      actionInProgress.current = false;
       setBusyAction(null);
     }
   }
@@ -434,21 +475,22 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
         evidence_required: formData.get("evidence_required") === "on",
         notes: optionalText(formData.get("notes")),
       });
-      setSelectedMaterialId(material.id);
+      selectMaterial(material.id);
       form.reset();
     }, t("materials.created"));
   }
 
   async function handleReceipt(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedMaterialId || !selectedMaterial) return;
+    if (!canMutateMaterial || !materialDetail || currentSelection.current !== materialDetail.id) return;
+    const target = materialDetail;
     const form = event.currentTarget;
     const formData = new FormData(form);
     await runAction("receipt", async () => {
-      await createMaterialReceipt(selectedMaterialId, {
+      await createMaterialReceipt(target.id, {
         receipt_date: textValue(formData, "receipt_date", today()),
         quantity: requiredNumber(formData.get("quantity")),
-        uom: textValue(formData, "uom", selectedMaterial.stock_uom) as MaterialUom,
+        uom: textValue(formData, "uom", target.stock_uom) as MaterialUom,
         unit_cost_amount: optionalText(formData.get("unit_cost_amount")),
         total_cost_cents: optionalNumber(formData.get("total_cost_cents")),
         currency: textValue(formData, "currency", "EUR"),
@@ -466,14 +508,15 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
 
   async function handleAdjustment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedMaterialId || !selectedMaterial) return;
+    if (!canMutateMaterial || !materialDetail || currentSelection.current !== materialDetail.id) return;
+    const target = materialDetail;
     const form = event.currentTarget;
     const formData = new FormData(form);
     await runAction("adjustment", async () => {
-      await createMaterialAdjustment(selectedMaterialId, {
+      await createMaterialAdjustment(target.id, {
         movement_type: textValue(formData, "movement_type", "adjustment") as MaterialMovementType,
         quantity_delta: requiredNumber(formData.get("quantity_delta")),
-        uom: textValue(formData, "uom", selectedMaterial.stock_uom) as MaterialUom,
+        uom: textValue(formData, "uom", target.stock_uom) as MaterialUom,
         reason: textValue(formData, "reason"),
         notes: optionalText(formData.get("notes")),
         occurred_at: optionalText(formData.get("occurred_at")),
@@ -555,6 +598,7 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
 
   async function handleSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canUseSettings) return;
     const formData = new FormData(event.currentTarget);
     await runAction("settings", async () => {
       await updateInventoryValuationSettings({
@@ -575,6 +619,7 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
 
   async function handleOpeningBalance(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canUseSettings) return;
     const form = event.currentTarget;
     const formData = new FormData(form);
     await runAction("opening-balance", async () => {
@@ -594,6 +639,7 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
 
   async function handleClosePreview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canUseSettings) return;
     const formData = new FormData(event.currentTarget);
     setBusyAction("close-preview");
     setError(null);
@@ -617,7 +663,6 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
       orderId: textValue(formData, "order_id"),
       movementType: textValue(formData, "movement_type"),
     });
-    setActiveTab("movements");
   }
 
   function renderMaterials() {
@@ -672,7 +717,9 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
         </form>
 
         <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
-          <div className="overflow-x-auto rounded-brand border border-champagne-beige bg-cream">
+          <ResourceSection title={t("tabs.materials")} resource={materialsResource}>
+            <fieldset disabled={!materialsResource.ready || Boolean(busyAction)} className="min-w-0">
+<div className="overflow-x-auto rounded-brand border border-champagne-beige bg-cream">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-champagne-beige bg-champagne-beige/30">
                 <tr>
@@ -686,7 +733,7 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
                 {materials.map((material) => (
                   <tr key={material.id} className="border-b border-champagne-beige/50 last:border-0">
                     <td className="px-4 py-3">
-                      <button type="button" className="font-medium text-charcoal underline-offset-2 hover:underline" onClick={() => setSelectedMaterialId(material.id)}>
+                      <button type="button" className="font-medium text-charcoal underline-offset-2 hover:underline" onClick={() => selectMaterial(material.id)}>
                         {material.name}
                       </button>
                       <p className="mt-1 text-xs text-soft-brown">{material.sku || material.id} · {material.category}</p>
@@ -700,12 +747,15 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
             </table>
             {materials.length === 0 && <EmptyState label={t("materials.empty")} />}
           </div>
+            </fieldset>
+          </ResourceSection>
 
           <div className="space-y-4">
-            {!materialDetail ? (
+            {!selectedMaterialId ? (
               <EmptyState label={t("materials.selectMaterial")} />
             ) : (
-              <>
+              <ResourceSection title={t("materials.detail")} resource={detailResource}>
+              {materialDetail && <>
                 <section className="rounded-brand border border-champagne-beige bg-cream p-4">
                   <SectionTitle title={materialDetail.name} subtitle={`${materialDetail.on_hand_quantity} ${materialDetail.stock_uom}`} />
                   <dl className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -721,7 +771,7 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
                   </div>
                 </section>
 
-                <form onSubmit={handleReceipt} className="rounded-brand border border-champagne-beige bg-cream p-4">
+                <form key={"receipt-" + materialDetail.id} onSubmit={handleReceipt} className="rounded-brand border border-champagne-beige bg-cream p-4">
                   <SectionTitle title={t("materials.receiptTitle")} />
                   <div className="mt-4 grid gap-3 md:grid-cols-2">
                     <FormField label={t("date")} info={fieldInfo("receiptDate")}>
@@ -758,10 +808,10 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
                   <FormField label={t("notes")} info={fieldInfo("receiptNotes")} className="mt-3">
                     <textarea name="notes" className={textareaClass()} placeholder={t("notes")} />
                   </FormField>
-                  <Button className="mt-3" type="submit" isLoading={busyAction === "receipt"}>{t("materials.recordReceipt")}</Button>
+                  <Button className="mt-3" type="submit" disabled={!canMutateMaterial} isLoading={busyAction === "receipt"}>{t("materials.recordReceipt")}</Button>
                 </form>
 
-                <form onSubmit={handleAdjustment} className="rounded-brand border border-champagne-beige bg-cream p-4">
+                <form key={"adjustment-" + materialDetail.id} onSubmit={handleAdjustment} className="rounded-brand border border-champagne-beige bg-cream p-4">
                   <SectionTitle title={t("materials.adjustmentTitle")} />
                   <div className="mt-4 grid gap-3 md:grid-cols-2">
                     <FormField label={t("movements.movementType")} info={fieldInfo("adjustmentType")}>
@@ -780,14 +830,15 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
                   <FormField label={t("notes")} info={fieldInfo("adjustmentNotes")} className="mt-3">
                     <textarea name="notes" className={textareaClass()} placeholder={t("notes")} />
                   </FormField>
-                  <Button className="mt-3" type="submit" isLoading={busyAction === "adjustment"}>{t("materials.recordAdjustment")}</Button>
+                  <Button className="mt-3" type="submit" disabled={!canMutateMaterial} isLoading={busyAction === "adjustment"}>{t("materials.recordAdjustment")}</Button>
                 </form>
 
                 <section className="rounded-brand border border-champagne-beige bg-cream p-4">
                   <SectionTitle title={t("materials.movementHistory")} />
                   <MovementList rows={materialDetail.recent_movements} locale={locale} />
                 </section>
-              </>
+              </>}
+              </ResourceSection>
             )}
           </div>
         </div>
@@ -832,7 +883,9 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
           ))}
         </div>
 
-        <div className="overflow-x-auto rounded-brand border border-champagne-beige bg-cream">
+        <ResourceSection title={t("tabs.recipes")} resource={recipesResource}>
+            <fieldset disabled={!recipesResource.ready || Boolean(busyAction)} className="min-w-0">
+<div className="overflow-x-auto rounded-brand border border-champagne-beige bg-cream">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-champagne-beige bg-champagne-beige/30"><tr><th className="px-4 py-3">{t("productId")}</th><th className="px-4 py-3">{t("recipes.versionLabel")}</th><th className="px-4 py-3">{t("status")}</th><th className="px-4 py-3">{t("recipes.cost")}</th><th className="px-4 py-3">{t("actions")}</th></tr></thead>
             <tbody>
@@ -854,6 +907,8 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
           </table>
           {recipes.length === 0 && <EmptyState label={t("recipes.empty")} />}
         </div>
+            </fieldset>
+          </ResourceSection>
       </div>
     );
   }
@@ -898,7 +953,9 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
           ))}
         </div>
 
-        <div className="overflow-x-auto rounded-brand border border-champagne-beige bg-cream">
+        <ResourceSection title={t("tabs.batches")} resource={batchesResource}>
+            <fieldset disabled={!batchesResource.ready || Boolean(busyAction)} className="min-w-0">
+<div className="overflow-x-auto rounded-brand border border-champagne-beige bg-cream">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-champagne-beige bg-champagne-beige/30"><tr><th className="px-4 py-3">{t("batches.batchNumber")}</th><th className="px-4 py-3">{t("productId")}</th><th className="px-4 py-3">{t("batches.output")}</th><th className="px-4 py-3">{t("status")}</th><th className="px-4 py-3">{t("actions")}</th></tr></thead>
             <tbody>
@@ -919,6 +976,8 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
           </table>
           {batches.length === 0 && <EmptyState label={t("batches.empty")} />}
         </div>
+            </fieldset>
+          </ResourceSection>
 
         <form onSubmit={handleBatchCorrection} className="rounded-brand border border-champagne-beige bg-cream p-4">
           <SectionTitle title={t("batches.correctionTitle")} />
@@ -951,10 +1010,37 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
     );
   }
 
+  const querySuffix = searchParams.toString() ? "?" + searchParams.toString() : "";
+  function renderValuationNav() {
+    return <nav aria-label={t("tabs.valuation")} className="flex flex-wrap gap-2">
+      {(["overview", "layers", "cogs", "exceptions"] as const).map((view) => <Link key={view}
+        href={"/admin/inventory/valuation" + (view === "overview" ? "" : "/" + view) + querySuffix}
+        aria-current={valuationView === view ? "page" : undefined}
+        className={cn("rounded-pill px-4 py-2 text-sm", valuationView === view ? "bg-muted-gold text-charcoal" : "bg-champagne-beige/50 text-soft-brown")}>
+        {view === "overview" ? t("valuation.overview") : view === "cogs" ? t("valuation.cogsRows") : view === "layers" ? t("valuation.layers") : t("valuation.exceptions")}
+      </Link>)}
+    </nav>;
+  }
+
+  function renderValuationData(view: "layers" | "cogs" | "exceptions") {
+    const title = view === "layers" ? t("valuation.layers") : view === "cogs" ? t("valuation.cogsRows") : t("valuation.exceptions");
+    const resource = view === "layers" ? layersResource : view === "cogs" ? cogsResource : exceptionsResource;
+    return <section className="rounded-brand border border-champagne-beige bg-cream p-4">
+      <SectionTitle title={title} />
+      <ResourceSection title={title} resource={resource}>
+        {view === "layers" ? <ValuationLayerList rows={valuationLayers} locale={locale} /> : view === "cogs" ? <CogsList rows={cogsRows} locale={locale} /> : <ExceptionList rows={exceptions} locale={locale} />}
+      </ResourceSection>
+    </section>;
+  }
+
   function renderValuation() {
+    if (valuationView !== "overview") return <div className="space-y-6">{renderValuationNav()}{renderValuationData(valuationView)}</div>;
     return (
       <div className="space-y-6">
-        <form key={settings?.settings_version ?? "settings"} onSubmit={handleSettings} className="rounded-brand border border-champagne-beige bg-cream p-4">
+        {renderValuationNav()}
+        <ResourceSection title={t("valuation.settingsTitle")} resource={settingsResource}>
+        <fieldset disabled={!canUseSettings}>
+<form key={settings?.settings_version ?? "settings"} onSubmit={handleSettings} className="rounded-brand border border-champagne-beige bg-cream p-4">
           <SectionTitle title={t("valuation.settingsTitle")} info={t("valuation.settingsSubtitle")} />
           <div className="mt-4 grid gap-3 md:grid-cols-3">
             <FormField label={t("valuation.ledgerMode")} info={fieldInfo("ledgerMode")}>
@@ -989,11 +1075,13 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
           <FormField label={t("valuation.reviewNotes")} info={fieldInfo("reviewNotes")} className="mt-3">
             <textarea name="review_notes" className={textareaClass()} defaultValue={settings?.review_notes ?? ""} placeholder={t("valuation.reviewNotes")} />
           </FormField>
-          <Button className="mt-3" type="submit" isLoading={busyAction === "settings"}>{t("valuation.saveSettings")}</Button>
+          <Button className="mt-3" type="submit" disabled={!canUseSettings} isLoading={busyAction === "settings"}>{t("valuation.saveSettings")}</Button>
         </form>
+        </fieldset>
+        </ResourceSection>
 
         <div className="grid gap-6 lg:grid-cols-2">
-          <form onSubmit={handleOpeningBalance} className="rounded-brand border border-champagne-beige bg-cream p-4">
+          <fieldset disabled={!canUseSettings} className="min-w-0"><form onSubmit={handleOpeningBalance} className="rounded-brand border border-champagne-beige bg-cream p-4">
             <SectionTitle title={t("valuation.openingTitle")} />
             <div className="mt-4 grid gap-3 md:grid-cols-2">
               <FormField label={t("valuation.itemType")} info={fieldInfo("openingItemType")}>
@@ -1021,10 +1109,10 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
             <FormField label={t("notes")} info={fieldInfo("openingNotes")} className="mt-3">
               <textarea name="notes" className={textareaClass()} placeholder={t("notes")} />
             </FormField>
-            <Button className="mt-3" type="submit" isLoading={busyAction === "opening-balance"}>{t("valuation.recordOpening")}</Button>
-          </form>
+            <Button className="mt-3" type="submit" disabled={!canUseSettings} isLoading={busyAction === "opening-balance"}>{t("valuation.recordOpening")}</Button>
+          </form></fieldset>
 
-          <form onSubmit={handleClosePreview} className="rounded-brand border border-champagne-beige bg-cream p-4">
+          <fieldset disabled={!canUseSettings} className="min-w-0"><form onSubmit={handleClosePreview} className="rounded-brand border border-champagne-beige bg-cream p-4">
             <SectionTitle title={t("valuation.closePreview")} />
             <div className="mt-4 grid gap-3 md:grid-cols-2">
               <FormField label={t("valuation.periodStart")} info={fieldInfo("periodStart")}>
@@ -1035,18 +1123,18 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
               </FormField>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button type="submit" isLoading={busyAction === "close-preview"}>{t("valuation.preview")}</Button>
-              <Button type="button" variant="secondary" isLoading={busyAction === "generate-layers"} onClick={() => runAction("generate-layers", () => generateValuationLayers().then(() => undefined), t("valuation.layersGenerated"))}>{t("valuation.generateLayers")}</Button>
-              <Button type="button" variant="secondary" isLoading={busyAction === "generate-cogs"} onClick={() => runAction("generate-cogs", () => generateCogsRows().then(() => undefined), t("valuation.cogsGenerated"))}>{t("valuation.generateCogs")}</Button>
+              <Button type="submit" disabled={!canUseSettings} isLoading={busyAction === "close-preview"}>{t("valuation.preview")}</Button>
+              <Button type="button" variant="secondary" disabled={!canUseSettings || !layersResource.ready} isLoading={busyAction === "generate-layers"} onClick={() => runAction("generate-layers", () => generateValuationLayers().then(() => undefined), t("valuation.layersGenerated"))}>{t("valuation.generateLayers")}</Button>
+              <Button type="button" variant="secondary" disabled={!canUseSettings || !cogsResource.ready} isLoading={busyAction === "generate-cogs"} onClick={() => runAction("generate-cogs", () => generateCogsRows().then(() => undefined), t("valuation.cogsGenerated"))}>{t("valuation.generateCogs")}</Button>
             </div>
             {closePreview && <dl className="mt-4 grid gap-3 sm:grid-cols-2"><Field label={t("valuation.endingValue")} value={formatMoneyCents(closePreview.ending_value_cents)} /><Field label={t("valuation.cogs") } value={formatMoneyCents(closePreview.sales_cogs_value_cents)} /><Field label={t("exceptions")} value={closePreview.exception_count} /><Field label={t("valuation.official")} value={closePreview.official ? t("yes") : t("no")} /></dl>}
-          </form>
+          </form></fieldset>
         </div>
 
         <div className="grid gap-6 xl:grid-cols-2">
-          <section className="rounded-brand border border-champagne-beige bg-cream p-4"><SectionTitle title={t("valuation.layers")} /><ValuationLayerList rows={valuationLayers} locale={locale} /></section>
-          <section className="rounded-brand border border-champagne-beige bg-cream p-4"><SectionTitle title={t("valuation.cogsRows")} /><CogsList rows={cogsRows} locale={locale} /></section>
-          <section className="rounded-brand border border-champagne-beige bg-cream p-4 xl:col-span-2"><SectionTitle title={t("valuation.exceptions")} /><ExceptionList rows={exceptions} locale={locale} /></section>
+          {renderValuationData("layers")}
+          {renderValuationData("cogs")}
+          {renderValuationData("exceptions")}
         </div>
       </div>
     );
@@ -1055,7 +1143,7 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
   function renderMovements() {
     return (
       <div className="space-y-6">
-        <form onSubmit={handleMovementFilter} className="rounded-brand border border-champagne-beige bg-cream p-4">
+        <form key={movementQueryKey} onSubmit={handleMovementFilter} className="rounded-brand border border-champagne-beige bg-cream p-4">
           <SectionTitle title={t("movements.filters")} />
           <div className="mt-4 grid gap-3 md:grid-cols-6">
             <FormField label={t("valuation.itemType")} info={fieldInfo("movementItemType")}>
@@ -1080,8 +1168,10 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
           <Button className="mt-3" type="submit">{t("movements.apply")}</Button>
         </form>
         <section className="rounded-brand border border-champagne-beige bg-cream p-4">
-          <SectionTitle title={t("movements.title")} subtitle={t("movements.count", { count: movementTotal })} />
-          <MovementList rows={movements} locale={locale} />
+          <ResourceSection title={t("movements.title")} resource={movementsResource}>
+            <SectionTitle title={t("movements.title")} subtitle={t("movements.count", { count: movementTotal })} />
+            <MovementList rows={movements} locale={locale} />
+          </ResourceSection>
         </section>
       </div>
     );
@@ -1091,33 +1181,26 @@ export function InventoryWorkspace({ initialTab = "materials" }: InventoryWorksp
     <div className="space-y-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="flex items-center gap-2">
-          <h1 className="font-heading text-2xl font-semibold text-charcoal">{t("title")}</h1>
+          <h1 className="font-heading text-2xl font-semibold text-charcoal">{activeTab === "valuation" && valuationView !== "overview" ? (valuationView === "cogs" ? t("valuation.cogsRows") : valuationView === "layers" ? t("valuation.layers") : t("valuation.exceptions")) : t(("tabs." + activeTab) as Parameters<typeof t>[0])}</h1>
         </div>
-        {isRefreshing && <span className="text-sm text-soft-brown">{t("refreshing")}</span>}
       </div>
 
-      {error && <div className="rounded-brand border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
-      {success && <div className="rounded-brand border border-green-200 bg-green-50 p-4 text-sm text-green-800">{success}</div>}
+      {error && <div role="alert" className="rounded-brand border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
+      {success && <div role="status" className="rounded-brand border border-green-200 bg-green-50 p-4 text-sm text-green-800">{success}</div>}
 
-      <div className="flex flex-wrap gap-2">
+      <nav aria-label={t("title")} className="flex flex-wrap gap-2">
         {TABS.map((tab) => (
-          <button key={tab} type="button" onClick={() => setActiveTab(tab)} className={cn("rounded-pill px-4 py-2 text-sm font-medium transition-colors", activeTab === tab ? "bg-muted-gold text-charcoal" : "bg-champagne-beige/50 text-soft-brown hover:bg-champagne-beige")} aria-pressed={activeTab === tab}>
-            {t(`tabs.${tab}` as Parameters<typeof t>[0])}
-          </button>
+          <Link key={tab} href={"/admin/inventory/" + tab + querySuffix} className={cn("rounded-pill px-4 py-2 text-sm font-medium transition-colors", activeTab === tab ? "bg-muted-gold text-charcoal" : "bg-champagne-beige/50 text-soft-brown hover:bg-champagne-beige")} aria-current={activeTab === tab ? "page" : undefined}>
+            {t(("tabs." + tab) as Parameters<typeof t>[0])}
+          </Link>
         ))}
-      </div>
+      </nav>
 
-      {isLoading ? (
-        <div className="space-y-4"><Skeleton className="h-32 w-full" /><Skeleton className="h-64 w-full" /></div>
-      ) : (
-        <>
-          {activeTab === "materials" && renderMaterials()}
-          {activeTab === "recipes" && renderRecipes()}
-          {activeTab === "batches" && renderBatches()}
-          {activeTab === "valuation" && renderValuation()}
-          {activeTab === "movements" && renderMovements()}
-        </>
-      )}
+      {activeTab === "materials" && renderMaterials()}
+      {activeTab === "recipes" && renderRecipes()}
+      {activeTab === "batches" && renderBatches()}
+      {activeTab === "valuation" && renderValuation()}
+      {activeTab === "movements" && renderMovements()}
     </div>
   );
 }

@@ -1,5 +1,8 @@
 import React from "react";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { NextIntlClientProvider } from "next-intl";
+import bgMessages from "@/messages/bg.json";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithIntl } from "../test-utils";
 import { ApiError } from "@/lib/api-client";
@@ -329,14 +332,14 @@ describe("Admin accounting frontend", () => {
   it("shows accounting flags and filter controls in admin orders", async () => {
     renderWithIntl(<AdminOrdersPage />);
 
-    expect(await screen.findByText("blocked")).toBeInTheDocument();
-    expect(screen.getByText("missing")).toBeInTheDocument();
+    expect(await screen.findByText(/^Blocked$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Missing$/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Finance hub" })).toHaveAttribute("href", "/admin/accounting?period=period-2026-08");
 
     fireEvent.click(screen.getByRole("button", { name: "Filters" }));
     fireEvent.click(screen.getByRole("button", { name: "Accounting filter" }));
     fireEvent.click(await screen.findByRole("menuitemradio", { name: "Missing document" }));
-    await waitFor(() => expect(api.getAdminOrders).toHaveBeenLastCalledWith(1, 100, undefined, undefined, undefined, "missing_document_reference"));
+    await waitFor(() => expect(api.getAdminOrders.mock.lastCall?.slice(0, 6)).toEqual([1, 100, undefined, undefined, undefined, "missing_document_reference"]));
   });
 
   it("shows order detail accounting documents and finance hub links", async () => {
@@ -345,11 +348,11 @@ describe("Admin accounting frontend", () => {
     expect(await screen.findByText("Accounting documents")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Finance hub" })).toHaveAttribute("href", "/admin/accounting?period=period-2026-08");
     expect(screen.getByText("Readiness")).toBeInTheDocument();
-    expect(screen.getByText("blocked")).toBeInTheDocument();
+    expect(screen.getByText(/^Blocked$/i)).toBeInTheDocument();
     expect(screen.getByText("INV-001")).toBeInTheDocument();
 
-    fireEvent.change(screen.getByPlaceholderText("Document number"), { target: { value: "FR-100" } });
-    fireEvent.change(screen.getByPlaceholderText("Total amount, cents"), { target: { value: "9000" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Document number" }), { target: { value: "FR-100" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Total amount, cents" }), { target: { value: "9000" } });
     fireEvent.click(screen.getByRole("button", { name: "Add document" }));
 
     await waitFor(() => expect(api.createAccountingDocument).toHaveBeenCalledWith(expect.objectContaining({
@@ -358,4 +361,91 @@ describe("Admin accounting frontend", () => {
       gross_amount_cents: 9000,
     })));
   });
+
+  it("associates persistent labels with settings controls and explains their money units", async () => {
+    const user = userEvent.setup();
+    const { container } = renderWithIntl(<AdminAccountingPage />);
+    await screen.findByText("Accounting and money");
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    for (const control of container.querySelectorAll("input, select, textarea")) {
+      expect(control).toHaveAccessibleName();
+    }
+    const vatMode = screen.getByRole("combobox", { name: "VAT registration" });
+    await user.click(screen.getByText("VAT registration", { selector: "label" }));
+    expect(vatMode).toHaveFocus();
+    const tolerance = screen.getByRole("textbox", { name: "Tolerance (cents)" });
+    expect(tolerance).toHaveAccessibleDescription("Enter whole cents in EUR. 100 cents = EUR 1.00.");
+    await user.click(screen.getByText("Tolerance (cents)", { selector: "label" }));
+    expect(tolerance).toHaveFocus();
+  });
+
+  it("keeps expense and product-cost entry in cents with associated visible labels", async () => {
+    const { container } = renderWithIntl(<AdminAccountingPage />);
+    await screen.findByText("Accounting and money");
+    fireEvent.click(screen.getByRole("button", { name: "Expenses" }));
+    for (const control of container.querySelectorAll("input, select, textarea")) expect(control).toHaveAccessibleName();
+    fireEvent.change(screen.getByRole("textbox", { name: "Supplier" }), { target: { value: "New supplier" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Total amount, cents" }), { target: { value: "1234" } });
+    expect(screen.getByRole("textbox", { name: "Total amount, cents" })).toHaveAccessibleDescription("Enter whole cents in EUR. 100 cents = EUR 1.00.");
+    fireEvent.click(screen.getByRole("button", { name: "Add expense" }));
+    await waitFor(() => expect(api.createExpenseEvidence).toHaveBeenCalledWith(expect.objectContaining({ supplier_name: "New supplier", gross_amount_cents: 1234 })));
+
+    fireEvent.click(screen.getByRole("button", { name: "Product costs" }));
+    for (const control of container.querySelectorAll("input, select, textarea")) expect(control).toHaveAccessibleName();
+    fireEvent.change(screen.getByRole("textbox", { name: "Product name" }), { target: { value: "New candle" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Material cents" }), { target: { value: "321" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add product cost" }));
+    await waitFor(() => expect(api.createProductCost).toHaveBeenCalledWith(expect.objectContaining({ product_name: "New candle", material_cost_cents: 321 })));
+  });
+
+  it("localizes Bulgarian operational fields while preserving supplier text", async () => {
+    api.listExpenseEvidence.mockResolvedValue({ items: [{ id: "expense-1", supplier_name: "unreviewed", purchase_date: "2026-08-01", payment_status: "unpaid", gross_amount_cents: 2000, tax_amount_cents: 0, currency: "EUR", review_status: "unreviewed" }], total: 1 });
+    render(<NextIntlClientProvider locale="bg" messages={bgMessages}><AdminAccountingPage /></NextIntlClientProvider>);
+    await screen.findByText(bgMessages.admin.accounting.title);
+    fireEvent.click(screen.getByRole("button", { name: bgMessages.admin.accounting.tabs.expenses }));
+    const table = within(screen.getByRole("table"));
+    expect(table.getByRole("columnheader", { name: "Доставчик" })).toBeInTheDocument();
+    expect(table.getByRole("columnheader", { name: "Статус на плащане" })).toBeInTheDocument();
+    expect(table.getByText("Неплатено")).toBeInTheDocument();
+    expect(table.getByText("Непрегледано")).toBeInTheDocument();
+    expect(table.getByText("unreviewed")).toBeInTheDocument();
+  });
+
+  it("localizes order accounting readiness and document types in Bulgarian", async () => {
+    render(<NextIntlClientProvider locale="bg" messages={bgMessages}><AdminOrderDetailPage /></NextIntlClientProvider>);
+    await screen.findByText(bgMessages.admin.accountingPanel.title);
+    expect(screen.getByText("Блокирано")).toBeInTheDocument();
+    expect(screen.getAllByText("Фактура").length).toBeGreaterThan(0);
+    const amount = screen.getByRole("textbox", { name: bgMessages.admin.accountingPanel.grossCents });
+    expect(amount).toHaveAccessibleDescription("Въведете цели центове в EUR. 100 цента = 1,00 EUR.");
+    expect(screen.getByRole("textbox", { name: bgMessages.admin.accountingPanel.documentNumber })).toHaveValue("");
+  });
+
+
+  it("localizes return-report fields without changing free-text refund reasons", async () => {
+    api.getAccountingLedger.mockImplementation((_periodId: string, ledger: AccountingLedgerName) => Promise.resolve({
+      period_id: period.id,
+      ledger,
+      date_basis: "default",
+      rows: ledger === "return_reasons"
+        ? [{ reason: "customer_return", source: "admin", return_status: "received", return_count: 1 }]
+        : [{ refund_id: "refund-1", order_payment_status: "refund_pending", reason: "customer_return" }],
+      totals: {}, total: 1, page: 1, limit: 50,
+    }));
+    render(<NextIntlClientProvider locale="bg" messages={bgMessages}><AdminAccountingPage /></NextIntlClientProvider>);
+    await screen.findByText(bgMessages.admin.accounting.title);
+    fireEvent.click(screen.getByRole("button", { name: bgMessages.admin.accounting.tabs.ledgers }));
+    fireEvent.click(screen.getByRole("button", { name: bgMessages.admin.accounting.ledgers.return_reasons }));
+    expect(await screen.findByText(bgMessages.admin.returnWorkflow.reasons.customer_return)).toBeInTheDocument();
+    const returnsTable = within(screen.getByRole("table"));
+    expect(returnsTable.getByRole("columnheader", { name: "Статус на връщане" })).toBeInTheDocument();
+    expect(returnsTable.getByText(bgMessages.admin.returnWorkflow.status.received)).toBeInTheDocument();
+    expect(returnsTable.getByText("Администратор")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: bgMessages.admin.accounting.ledgers.refunds }));
+    expect(await screen.findByText("refund-1")).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).getByText("customer_return")).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).getByText(bgMessages.orders.payment.status.refund_pending)).toBeInTheDocument();
+  });
+
 });

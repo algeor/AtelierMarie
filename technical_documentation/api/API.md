@@ -625,7 +625,12 @@ GET /v1/admin/orders?page=1&limit=20&status=pending&payment_status=cod_pending
 **Query Parameters:**
 - `status` (optional): `pending`, `confirmed`, `shipped`, `delivered`, `cancelled`
 - `payment_status` (optional): `pending`, `paid`, `cod_pending`, `failed`, `refunded`
-- `page`, `limit`: Pagination
+- `search` (optional): Case-insensitive literal substring search over order identifiers, customer name/email, status/payment identifiers and scalar delivery values. Blank searches are ignored.
+- `created_from` (optional): Inclusive creation-time bound, supplied as a timezone-aware ISO timestamp.
+- `created_before` (optional): Exclusive creation-time bound, supplied as a timezone-aware ISO timestamp. Invalid or reversed bounds return 422.
+- `page`, `limit`: Pagination; page starts at 1 and limit is at most 100. Every positive admin page is reachable.
+
+Filters apply before counting and pagination. Results use `created_at DESC, id DESC`; `total` counts all matching orders.
 
 **Response:**
 ```json

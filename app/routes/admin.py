@@ -9,6 +9,7 @@ from typing import Annotated, cast, get_args
 from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
+from pydantic import AwareDatetime
 
 from app.config import get_settings
 from app.constants import MAX_CSV_ROWS, MAX_CSV_UPLOAD_BYTES, MAX_PRICE_CENTS, MAX_STOCK
@@ -2486,10 +2487,15 @@ def admin_list_orders(
         default=None, description="Filter accounting readiness queues"
     ),
     finance_period_id: str | None = Query(default=None, description="Filter by finance period id"),
+    search: str | None = Query(default=None, description="Search order and customer details"),
+    created_from: AwareDatetime | None = Query(default=None, description="Inclusive creation time"),
+    created_before: AwareDatetime | None = Query(
+        default=None, description="Exclusive creation time"
+    ),
     page: int = Query(default=1, ge=1, description="Page number"),
     limit: int = Query(default=20, ge=1, le=100, description="Items per page"),
 ) -> OrderListResponse | JSONResponse:
-    """List all orders with optional status filter."""
+    """List orders with server-side search, date bounds and operational filters."""
     if status is not None:
         valid_statuses = get_args(OrderStatus)
         if status not in valid_statuses:
@@ -2532,6 +2538,9 @@ def admin_list_orders(
             f"{', '.join(sorted(ADMIN_ACCOUNTING_FILTERS))}",
         )
 
+    if created_from is not None and created_before is not None and created_from >= created_before:
+        return error_response(422, "INVALID_DATE_RANGE", "created_from must precede created_before")
+
     with get_db() as conn:
         result = list_orders_admin(
             conn=conn,
@@ -2541,6 +2550,9 @@ def admin_list_orders(
             review_filter=review_filter,
             accounting_filter=accounting_filter,
             finance_period_id=finance_period_id,
+            search=search,
+            created_from=created_from,
+            created_before=created_before,
             page=page,
             limit=limit,
         )

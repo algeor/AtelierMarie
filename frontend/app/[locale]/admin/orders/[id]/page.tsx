@@ -29,6 +29,8 @@ import { OrderStatusBadge } from "@/components/orders/OrderStatusBadge";
 import { StatusTimeline } from "@/components/orders/StatusTimeline";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Button } from "@/components/ui/Button";
+import { AccountingField } from "@/components/admin/accounting/AccountingField";
+import { useOperationalLabel } from "@/lib/useOperationalLabel";
 import { SaveConfirmation } from "@/components/admin/SaveConfirmation";
 import type {
   AdminOrderDetailResponse,
@@ -201,6 +203,7 @@ function availablePaymentActions(order: AdminOrderDetailResponse): ManualPayment
 
 export default function AdminOrderDetailPage() {
   const tAdmin = useTranslations("admin");
+  const operationalLabel = useOperationalLabel();
   const tOrders = useTranslations("orders");
   const tPayment = useTranslations("orders.payment");
   const locale = useLocale();
@@ -683,14 +686,14 @@ export default function AdminOrderDetailPage() {
                     {(item.ledger_managed || item.inventory_mode === "ledger_managed") && (
                       <div className="mt-3 flex flex-wrap gap-2 text-xs text-soft-brown">
                         <span className="rounded-pill bg-champagne-beige/60 px-2 py-0.5 capitalize">
-                          {tAdmin("stockIssueStatus")}: {(item.stock_issue_status ?? "missing").replaceAll("_", " ")}
+                          {tAdmin("stockIssueStatus")}: {operationalLabel(item.stock_issue_status ?? "missing")}
                         </span>
                         <span className="rounded-pill bg-champagne-beige/60 px-2 py-0.5 capitalize">
-                          {tAdmin("cogsReadiness")}: {(item.cogs_readiness ?? "not_required").replaceAll("_", " ")}
+                          {tAdmin("cogsReadiness")}: {operationalLabel(item.cogs_readiness ?? "not_required")}
                         </span>
                         {item.valuation_method && (
                           <span className="rounded-pill bg-champagne-beige/60 px-2 py-0.5 capitalize">
-                            {item.valuation_method.replaceAll("_", " ")}
+                            {operationalLabel(item.valuation_method)}
                           </span>
                         )}
                         {item.finished_batch_id && (
@@ -996,61 +999,61 @@ export default function AdminOrderDetailPage() {
           <dl className="mb-4 grid gap-3 text-sm md:grid-cols-4">
             <div className="rounded-brand border border-champagne-beige bg-white p-3">
               <dt className="text-soft-brown">{tAdmin("accountingPanel.readiness")}</dt>
-              <dd className="mt-1 text-charcoal">{order.accounting_readiness_status ?? "unreviewed"}</dd>
+              <dd className="mt-1 text-charcoal">{operationalLabel(order.accounting_readiness_status ?? "unreviewed")}</dd>
             </div>
             <div className="rounded-brand border border-champagne-beige bg-white p-3">
               <dt className="text-soft-brown">{tAdmin("accountingPanel.documentStatus")}</dt>
-              <dd className="mt-1 text-charcoal">{order.document_reference_status ?? "not_required"}</dd>
+              <dd className="mt-1 text-charcoal">{operationalLabel(order.document_reference_status ?? "not_required")}</dd>
             </div>
             <div className="rounded-brand border border-champagne-beige bg-white p-3">
               <dt className="text-soft-brown">{tAdmin("accountingPanel.payoutStatus")}</dt>
-              <dd className="mt-1 text-charcoal">{order.payout_reconciliation_status ?? "not_applicable"}</dd>
+              <dd className="mt-1 text-charcoal">{operationalLabel(order.payout_reconciliation_status ?? "not_applicable")}</dd>
             </div>
             <div className="rounded-brand border border-champagne-beige bg-white p-3">
               <dt className="text-soft-brown">{tAdmin("accountingPanel.codStatus")}</dt>
-              <dd className="mt-1 text-charcoal">{order.cod_settlement_status ?? "not_applicable"}</dd>
+              <dd className="mt-1 text-charcoal">{operationalLabel(order.cod_settlement_status ?? "not_applicable")}</dd>
             </div>
           </dl>
 
           <form onSubmit={handleAccountingDocumentSubmit} className="rounded-brand border border-champagne-beige bg-white p-4">
             <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-6">
-              <select
+              <AccountingField label={tAdmin("accountingPanel.documentType")}><select
                 value={documentForm.document_type}
                 onChange={(event) => setDocumentForm((prev) => ({ ...prev, document_type: event.target.value as AccountingDocumentType }))}
                 className="h-10 rounded-brand border border-champagne-beige bg-cream px-3 text-sm text-charcoal"
                 aria-label={tAdmin("accountingPanel.documentType")}
               >
-                <option value="invoice">invoice</option>
-                <option value="credit_note">credit note</option>
-                <option value="fiscal_receipt">fiscal receipt</option>
-                <option value="alternative_sales_document">alternative document</option>
-                <option value="external_document">external document</option>
-              </select>
-              <input
+                <option value="invoice">{operationalLabel("invoice")}</option>
+                <option value="credit_note">{operationalLabel("credit_note")}</option>
+                <option value="fiscal_receipt">{operationalLabel("fiscal_receipt")}</option>
+                <option value="alternative_sales_document">{operationalLabel("alternative_sales_document")}</option>
+                <option value="external_document">{operationalLabel("external_document")}</option>
+              </select></AccountingField>
+              <AccountingField label={tAdmin("accountingPanel.documentNumber")}><input
                 value={documentForm.document_number}
                 onChange={(event) => setDocumentForm((prev) => ({ ...prev, document_number: event.target.value }))}
                 className="h-10 rounded-brand border border-champagne-beige bg-cream px-3 text-sm text-charcoal"
                 placeholder={tAdmin("accountingPanel.documentNumber")}
-              />
-              <input
+              /></AccountingField>
+              <AccountingField label={tAdmin("accountingPanel.sourceSystem")}><input
                 value={documentForm.source_system}
                 onChange={(event) => setDocumentForm((prev) => ({ ...prev, source_system: event.target.value }))}
                 className="h-10 rounded-brand border border-champagne-beige bg-cream px-3 text-sm text-charcoal"
                 placeholder={tAdmin("accountingPanel.sourceSystem")}
-              />
-              <input
+              /></AccountingField>
+              <AccountingField label={tAdmin("accountingPanel.issueDate")}><input
                 type="date"
                 value={documentForm.issue_date}
                 onChange={(event) => setDocumentForm((prev) => ({ ...prev, issue_date: event.target.value }))}
                 className="h-10 rounded-brand border border-champagne-beige bg-cream px-3 text-sm text-charcoal"
                 aria-label={tAdmin("accountingPanel.issueDate")}
-              />
-              <input
+              /></AccountingField>
+              <AccountingField label={tAdmin("accountingPanel.grossCents")} hint={tAdmin("accounting.forms.centsHint", { currency: order.accounting_currency ?? "EUR" })}><input
                 value={documentForm.gross_amount_cents}
                 onChange={(event) => setDocumentForm((prev) => ({ ...prev, gross_amount_cents: event.target.value }))}
                 className="h-10 rounded-brand border border-champagne-beige bg-cream px-3 text-sm text-charcoal"
                 placeholder={tAdmin("accountingPanel.grossCents")}
-              />
+              /></AccountingField>
               <button
                 type="submit"
                 disabled={isWorkflowSaving}
@@ -1081,10 +1084,10 @@ export default function AdminOrderDetailPage() {
                   </tr>
                 ) : accountingDocuments.map((document) => (
                   <tr key={document.id} className="border-b border-champagne-beige/50 last:border-0">
-                    <td className="px-4 py-3 text-soft-brown">{document.document_type}</td>
+                    <td className="px-4 py-3 text-soft-brown">{operationalLabel(document.document_type)}</td>
                     <td className="px-4 py-3 font-mono text-xs text-charcoal">{document.document_number ?? tAdmin("notProvided")}</td>
                     <td className="px-4 py-3 text-soft-brown">{formatDateTime(document.issue_date, locale)}</td>
-                    <td className="px-4 py-3 text-soft-brown">{document.status}</td>
+                    <td className="px-4 py-3 text-soft-brown">{operationalLabel(document.status)}</td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-2">
                         <button
@@ -1381,7 +1384,7 @@ export default function AdminOrderDetailPage() {
                   <dl className="mt-3 grid gap-2 text-xs md:grid-cols-3">
                     <div>
                       <dt className="text-soft-brown">{tAdmin("returnWorkflow.source")}</dt>
-                      <dd className="text-charcoal">{returnCase.source}</dd>
+                      <dd className="text-charcoal">{operationalLabel(returnCase.source)}</dd>
                     </div>
                     <div>
                       <dt className="text-soft-brown">{tAdmin("returnWorkflow.restockDecision")}</dt>
@@ -1570,7 +1573,7 @@ export default function AdminOrderDetailPage() {
                   <ul className="mt-3 space-y-2 text-xs text-soft-brown">
                     {order.refund_records.map((refund) => (
                       <li key={refund.id} className="rounded-brand bg-cream px-3 py-2">
-                        {formatPrice(refund.amount_cents)} · {refund.status}
+                        {formatPrice(refund.amount_cents)} · {operationalLabel(refund.status)}
                         {refund.provider_refund_id ? ` · ${refund.provider_refund_id}` : ""}
                       </li>
                     ))}

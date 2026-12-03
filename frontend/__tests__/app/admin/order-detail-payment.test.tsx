@@ -177,8 +177,8 @@ describe("Admin order payment detail", () => {
   it("shows item inventory context and traceability links", async () => {
     renderWithIntl(<AdminOrderDetailPage />);
 
-    expect(await screen.findByText("Stock issue: issued")).toBeInTheDocument();
-    expect(screen.getByText("Sold cost: estimate")).toBeInTheDocument();
+    expect(await screen.findByText("Stock issue: Issued")).toBeInTheDocument();
+    expect(screen.getByText("Sold cost: Estimate")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "B-001" })).toHaveAttribute(
       "href",
       expect.stringContaining("/admin/inventory/batches")

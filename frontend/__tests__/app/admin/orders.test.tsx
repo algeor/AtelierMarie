@@ -1,6 +1,7 @@
 import React from "react";
-import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { screen, waitFor, fireEvent, act } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
+import userEvent from "@testing-library/user-event";
 import { renderWithIntl } from "../../test-utils";
 
 vi.mock("@/i18n/navigation", () => ({
@@ -192,6 +193,7 @@ async function selectStatusOption(index: number, name: string) {
 describe("Admin Orders List", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockedGetAdminOrders.mockReset();
     mockedGetCurrentUser.mockResolvedValue(ADMIN_USER);
   });
 
@@ -594,5 +596,249 @@ describe("Admin Orders List", () => {
     await waitFor(() => {
       expect(screen.getByText("No orders found.")).toBeInTheDocument();
     });
+  });
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+async function renderOrders() {
+  const Page = (await import("@/app/[locale]/admin/orders/page")).default;
+  return renderWithIntl(<Page />);
+}
+
+async function chooseFilter(name: string, option: string) {
+  fireEvent.click(screen.getByRole("button", { name }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: option }));
+}
+
+describe("Admin Orders query and portal regressions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedGetAdminOrders.mockReset();
+    mockedUpdateOrderStatus.mockReset();
+  });
+
+  it("pages all 105 records and searches outside the original page with matching totals", async () => {
+    const all = Array.from({ length: 105 }, (_, index) => ({
+      ...MOCK_ORDERS[0]!, id: "order-" + (index + 1), order_number: "ORDER-" + (index + 1),
+      customer_email: "person" + (index + 1) + "@example.com",
+    }));
+    mockedGetAdminOrders.mockImplementation(async (page = 1, limit = 100, _s, _p, _m, _a, _f, query) => {
+      const matches = query?.search ? all.filter((order) => order.customer_email.includes(query.search!)) : all;
+      return { items: matches.slice((page - 1) * limit, page * limit), total: matches.length, page, limit };
+    });
+    await renderOrders();
+    expect(await screen.findByText("Showing 1–100 of 105 orders")).toBeInTheDocument();
+    expect(screen.queryByText("ORDER-105")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText("ORDER-105")).toBeInTheDocument();
+    expect(screen.getByText("Showing 101–105 of 105 orders")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "person105@example.com" } });
+    expect(screen.queryByText("ORDER-105")).not.toBeInTheDocument();
+    await waitFor(() => expect(mockedGetAdminOrders).toHaveBeenLastCalledWith(
+      1, 100, undefined, undefined, undefined, undefined, undefined,
+      { search: "person105@example.com" },
+    ));
+    expect(await screen.findByText("Showing 1–1 of 1 orders")).toBeInTheDocument();
+    expect(screen.getByText("ORDER-105")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+  });
+
+  it.each(["success", "failure"])("ignores an earlier filter %s after the current filter settles", async (outcome) => {
+    const pending = deferred<OrderListResponse>();
+    mockedGetAdminOrders.mockImplementation(async (_page, _limit, status) => {
+      if (status === "pending") return pending.promise;
+      return { ...MOCK_ORDER_LIST, items: status === "confirmed" ? [MOCK_ORDERS[1]!] : MOCK_ORDERS };
+    });
+    await renderOrders();
+    await screen.findByText("a***@example.com");
+    await chooseFilter("Status", "Pending");
+    expect(screen.queryByText("a***@example.com")).not.toBeInTheDocument();
+    await chooseFilter("Status", "Confirmed");
+    await screen.findByText("b***@example.com");
+    await act(async () => {
+      if (outcome === "success") pending.resolve({ ...MOCK_ORDER_LIST, items: [MOCK_ORDERS[0]!] });
+      else pending.reject(new Error("old request failed"));
+    });
+    expect(screen.getByRole("button", { name: "Status" })).toHaveTextContent("Confirmed");
+    expect(screen.getByText("b***@example.com")).toBeInTheDocument();
+    expect(screen.queryByText("a***@example.com")).not.toBeInTheDocument();
+    expect(screen.queryByText("Failed to load orders")).not.toBeInTheDocument();
+  });
+
+  it("invalidates an in-flight response immediately while search is still debouncing", async () => {
+    const first = deferred<OrderListResponse>();
+    const search = deferred<OrderListResponse>();
+    mockedGetAdminOrders.mockReturnValueOnce(first.promise).mockReturnValue(search.promise);
+    await renderOrders();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "new search" } });
+    await act(async () => first.resolve(MOCK_ORDER_LIST));
+    expect(screen.queryByText("a***@example.com")).not.toBeInTheDocument();
+    await waitFor(() => expect(mockedGetAdminOrders).toHaveBeenCalledTimes(2));
+    await act(async () => search.resolve({ ...MOCK_ORDER_LIST, items: [], total: 0 }));
+    expect(screen.getByText("No orders found.")).toBeInTheDocument();
+  });
+
+  it("retries a failed load without claiming the order list is empty", async () => {
+    mockedGetAdminOrders.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(MOCK_ORDER_LIST);
+    await renderOrders();
+    await screen.findByText("Failed to load orders");
+    expect(screen.queryByText("No orders found.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("a***@example.com")).toBeInTheDocument();
+  });
+
+  it("sends local today boundaries and preserves rolling date cutoffs", async () => {
+    mockedGetAdminOrders.mockResolvedValue(MOCK_ORDER_LIST);
+    await renderOrders();
+    await screen.findByText("a***@example.com");
+    await chooseFilter("Date range", "Today");
+    await waitFor(() => expect(mockedGetAdminOrders.mock.calls.at(-1)?.[7]?.createdBefore).toBeDefined());
+    const today = mockedGetAdminOrders.mock.calls.at(-1)![7]!;
+    const from = new Date(today.createdFrom!);
+    const before = new Date(today.createdBefore!);
+    expect(from.getHours()).toBe(0);
+    expect(before.getHours()).toBe(0);
+    const expectedTomorrow = new Date(from);
+    expectedTomorrow.setDate(expectedTomorrow.getDate() + 1);
+    expect(before.toISOString()).toBe(expectedTomorrow.toISOString());
+    await chooseFilter("Date range", "Last 7 days");
+    await waitFor(() => expect(mockedGetAdminOrders.mock.calls.at(-1)?.[7]?.createdBefore).toBeUndefined());
+    const expected = new Date();
+    expected.setDate(expected.getDate() - 7);
+    expect(Math.abs(new Date(mockedGetAdminOrders.mock.calls.at(-1)![7]!.createdFrom!).getTime() - expected.getTime())).toBeLessThan(2000);
+  });
+
+  it("reloads membership and moves off an emptied last page after a successful mutation", async () => {
+    let all = Array.from({ length: 101 }, (_, index) => ({
+      ...MOCK_ORDERS[0]!, id: "order-" + index, order_number: "ORDER-" + index,
+    }));
+    mockedGetAdminOrders.mockImplementation(async (page = 1, limit = 100) => ({
+      items: all.slice((page - 1) * limit, page * limit), total: all.length, page, limit,
+    }));
+    mockedUpdateOrderStatus.mockImplementation(async (id, status) => {
+      all = all.filter((order) => order.id !== id);
+      return { ...MOCK_ORDERS[0]!, id, status };
+    });
+    await renderOrders();
+    await screen.findByText("ORDER-0");
+    await chooseFilter("Status", "Pending");
+    await screen.findByText("ORDER-0");
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByText("ORDER-100");
+    await selectStatusOption(0, "Confirmed");
+    expect(await screen.findByText("Showing 1–100 of 100 orders")).toBeInTheDocument();
+    expect(screen.queryByText("ORDER-100")).not.toBeInTheDocument();
+    expect(screen.getByText("Page 1 of 1")).toBeInTheDocument();
+  });
+
+  it("does not roll back or show an old mutation error in a newer filter", async () => {
+    const mutation = deferred<OrderResponse>();
+    mockedUpdateOrderStatus.mockReturnValue(mutation.promise);
+    mockedGetAdminOrders.mockImplementation(async (_p, _l, status) => ({
+      ...MOCK_ORDER_LIST, items: status === "confirmed" ? [MOCK_ORDERS[1]!] : MOCK_ORDERS,
+    }));
+    await renderOrders();
+    await screen.findByText("a***@example.com");
+    await selectStatusOption(0, "Confirmed");
+    await chooseFilter("Status", "Confirmed");
+    await screen.findByText("b***@example.com");
+    await act(async () => mutation.reject(new Error("old mutation failed")));
+    expect(screen.queryByText("Failed to update order status")).not.toBeInTheDocument();
+    expect(screen.getByText("b***@example.com")).toBeInTheDocument();
+  });
+
+  it("focuses the payment option even when an opening animation frame precedes portal attachment", async () => {
+    mockedGetAdminOrders.mockResolvedValue(MOCK_ORDER_LIST);
+    await renderOrders();
+    await screen.findByText("a***@example.com");
+    // A busy browser may paint before Portal's mounted-state update commits.
+    // Run the frame immediately to reproduce that ordering deterministically.
+    const animationFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      callback(performance.now());
+      return 1;
+    });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Payment status" }));
+      const selected = await screen.findByRole("menuitemradio", { name: "All" });
+      await waitFor(() => expect(selected).toHaveFocus());
+      expect(screen.getByRole("menu").style.position).toBe("fixed");
+    } finally {
+      animationFrame.mockRestore();
+    }
+  });
+
+  it("focuses options and supports arrows, endpoints, selection and Escape", async () => {
+    mockedGetAdminOrders.mockResolvedValue(MOCK_ORDER_LIST);
+    await renderOrders();
+    const trigger = screen.getByRole("button", { name: "Status" });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const all = await screen.findByRole("menuitemradio", { name: "All" });
+    await waitFor(() => expect(all).toHaveFocus());
+    fireEvent.keyDown(all, { key: "ArrowDown" });
+    expect(screen.getByRole("menuitemradio", { name: "Pending" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "End" });
+    expect(screen.getByRole("menuitemradio", { name: "Cancelled" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Home" });
+    expect(all).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(trigger).toHaveFocus();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    fireEvent.click(trigger);
+    await waitFor(() => expect(screen.getByRole("menuitemradio", { name: "All" })).toHaveFocus());
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(trigger).toHaveTextContent("Pending");
+    expect(trigger).toHaveFocus();
+  });
+
+  it("Tab and Shift+Tab continue beside the trigger instead of the portal document position", async () => {
+    mockedGetAdminOrders.mockResolvedValue(MOCK_ORDER_LIST);
+    await renderOrders();
+    fireEvent.click(screen.getByRole("button", { name: "Status" }));
+    await waitFor(() => expect(screen.getByRole("menuitemradio", { name: "All" })).toHaveFocus());
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Payment status" })).toHaveFocus();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Status" }));
+    await waitFor(() => expect(screen.getByRole("menuitemradio", { name: "All" })).toHaveFocus());
+    await userEvent.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Date range" })).toHaveFocus();
+  });
+
+  it("applies actual viewport height and scrolls the payment menu", async () => {
+    mockedGetAdminOrders.mockResolvedValue(MOCK_ORDER_LIST);
+    await renderOrders();
+    const trigger = screen.getByRole("button", { name: "Payment status" });
+    vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue({
+      top: 400, bottom: 440, left: 20, right: 220, width: 200, height: 40, x: 20, y: 400, toJSON: () => ({}),
+    });
+    const originalHeight = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { value: 844, configurable: true });
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole("menu");
+    Object.defineProperty(menu, "scrollHeight", { value: 442, configurable: true });
+    fireEvent(window, new Event("resize"));
+    expect(menu.style.maxHeight).toBe("396px");
+    expect(menu.style.overflowY).toBe("auto");
+    expect(menu.style.top).toBe("440px");
+    // Scrolling the trigger offscreen must not place the portal outside the viewport.
+    vi.mocked(trigger.getBoundingClientRect).mockReturnValue({
+      top: 1000, bottom: 1040, left: 20, right: 220, width: 200, height: 40, x: 20, y: 1000, toJSON: () => ({}),
+    });
+    fireEvent(window, new Event("scroll"));
+    expect(parseFloat(menu.style.top) + 442).toBeLessThanOrEqual(836);
+    vi.mocked(trigger.getBoundingClientRect).mockReturnValue({
+      top: -200, bottom: -160, left: 20, right: 220, width: 200, height: 40, x: 20, y: -200, toJSON: () => ({}),
+    });
+    fireEvent(window, new Event("resize"));
+    expect(menu.style.top).toBe("8px");
+    expect(menu.style.maxHeight).toBe("828px");
+    Object.defineProperty(window, "innerHeight", { value: originalHeight, configurable: true });
   });
 });

@@ -67,6 +67,7 @@ import type {
   SpeedyShipmentSearchRequest,
   SpeedyShipmentSearchResponse,
   AdminOrderDetailResponse,
+  AdminOrderQueryOptions,
   CityPlace,
   CreateOrderRequest,
   CreateReturnCaseRequest,
@@ -4386,12 +4387,26 @@ export async function getAdminOrders(
   paymentMethod?: PaymentMethod | "",
   accountingFilter?: AdminOrderAccountingFilter | "",
   financePeriodId?: string,
+  query: AdminOrderQueryOptions = {},
 ): Promise<OrderListResponse> {
   await delay();
   const allOrders = [...MOCK_ORDERS_SEEDED, ...mockOrders].map(
     withMockAccountingFlags,
   );
   const filtered = allOrders.filter((order) => {
+    const search = query.search?.trim().toLowerCase();
+    if (search) {
+      const delivery = Object.values(order.delivery_details ?? {})
+        .filter((value) => typeof value === "string" || typeof value === "number")
+        .join(" ");
+      const searchable = [order.id, order.order_number, order.customer_email,
+        order.customer_name, order.status, order.payment_status, order.payment_method, delivery]
+        .filter(Boolean).join(" ").toLowerCase();
+      if (!searchable.includes(search)) return false;
+    }
+    const createdAt = Date.parse(order.created_at);
+    if (query.createdFrom && createdAt < Date.parse(query.createdFrom)) return false;
+    if (query.createdBefore && createdAt >= Date.parse(query.createdBefore)) return false;
     if (status && order.status !== status) return false;
     if (paymentStatus && order.payment_status !== paymentStatus) return false;
     if (paymentMethod && order.payment_method !== paymentMethod) return false;
@@ -4429,6 +4444,8 @@ export async function getAdminOrders(
       return false;
     return true;
   });
+  filtered.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) ||
+    (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
   const start = (page - 1) * limit;
   const slice = filtered.slice(start, start + limit);
   return {

@@ -10,6 +10,7 @@ import type {
   AdminProductResponse,
   AdminProductFilters,
   AdminOrderDetailResponse,
+  AdminOrderQueryOptions,
   AdminStats,
   AdminTaxonomyTerm,
   AboutAdminResponse,
@@ -1616,6 +1617,7 @@ export async function getAdminOrders(
   paymentMethod?: PaymentMethod | "",
   accountingFilter?: AdminOrderAccountingFilter | "",
   financePeriodId?: string,
+  query: AdminOrderQueryOptions = {},
 ): Promise<OrderListResponse> {
   if (USE_MOCK) {
     return (await getMock()).getAdminOrders(
@@ -1626,6 +1628,7 @@ export async function getAdminOrders(
       paymentMethod,
       accountingFilter,
       financePeriodId,
+      query,
     );
   }
   const params = new URLSearchParams({
@@ -1637,6 +1640,9 @@ export async function getAdminOrders(
   if (paymentMethod) params.set("payment_method", paymentMethod);
   if (accountingFilter) params.set("accounting_filter", accountingFilter);
   if (financePeriodId) params.set("finance_period_id", financePeriodId);
+  if (query.search?.trim()) params.set("search", query.search.trim());
+  if (query.createdFrom) params.set("created_from", query.createdFrom);
+  if (query.createdBefore) params.set("created_before", query.createdBefore);
   return apiClient.get<OrderListResponse>(`/v1/admin/orders?${params}`);
 }
 
