@@ -27,7 +27,7 @@ export function CartItem({ item, onUpdateQuantity, onRemove }: CartItemProps) {
   const isCraftedLater = product.can_order && !product.available_now;
 
   return (
-    <div className="flex gap-4 border-b editorial-divider py-4 last:border-b-0">
+    <div className="flex gap-3 border-b editorial-divider py-4 last:border-b-0">
       <div className="h-16 w-16 shrink-0 overflow-hidden rounded-brand border border-border/30 bg-surface/70">
         {thumbnailUrl ? (
           <Image
@@ -51,15 +51,15 @@ export function CartItem({ item, onUpdateQuantity, onRemove }: CartItemProps) {
           <PriceDisplay product={product} className="text-sm text-muted" />
         </p>
 
-        <div className="mt-2 flex items-center gap-2">
+        <div className="mt-2 flex items-center gap-1">
           <button
             onClick={() =>
               canDecrement && onUpdateQuantity(product_id, quantity - 1)
             }
             disabled={!canDecrement}
-            aria-label={t("decreaseQuantity")}
+            aria-label={t("decreaseQuantity", { name: product.name })}
             className={cn(
-              "inline-flex h-7 w-7 items-center justify-center rounded-brand border border-border/40 text-sm font-medium",
+              "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-brand border border-border/40 text-sm font-medium",
               "transition-colors duration-fast",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-page",
               canDecrement
@@ -81,14 +81,14 @@ export function CartItem({ item, onUpdateQuantity, onRemove }: CartItemProps) {
               canIncrement && onUpdateQuantity(product_id, quantity + 1)
             }
             disabled={!canIncrement}
-            aria-label={t("increaseQuantity")}
+            aria-label={t("increaseQuantity", { name: product.name })}
             title={
               !canIncrement && maxQuantity > 0
                 ? t("itemLimit", { count: maxQuantity })
                 : undefined
             }
             className={cn(
-              "inline-flex h-7 w-7 items-center justify-center rounded-brand border border-border/40 text-sm font-medium",
+              "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-brand border border-border/40 text-sm font-medium",
               "transition-colors duration-fast",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-page",
               canIncrement
@@ -114,6 +114,7 @@ export function CartItem({ item, onUpdateQuantity, onRemove }: CartItemProps) {
           {formatPrice(lineTotal)}
         </p>
         <DeleteIconButton
+          className="h-11 w-11"
           onClick={() => onRemove(product_id)}
           label={t("removeFromCart", { name: product.name })}
         />

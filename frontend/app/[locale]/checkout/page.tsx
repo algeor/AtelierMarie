@@ -61,7 +61,7 @@ export default function CheckoutPage() {
   const [delivery, setDelivery] = useState<Partial<DeliveryInfo>>({});
   const [deliveryErrors, setDeliveryErrors] =
     useState<DeliveryValidationErrors>({});
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>("cod");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -74,6 +74,8 @@ export default function CheckoutPage() {
 
   const emailRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusDeliveryError = useRef(false);
   const hasRedirected = useRef(false);
   const trackedCheckoutStart = useRef(false);
   const paymentMethodTouched = useRef(false);
@@ -113,7 +115,7 @@ export default function CheckoutPage() {
         setPaymentSettings(settings);
         setPaymentMethod((current) => {
           const methods = settings.available_payment_methods;
-          if (paymentMethodTouched.current && methods.includes(current))
+          if (paymentMethodTouched.current && current && methods.includes(current))
             return current;
           return methods[0] ?? "cod";
         });
@@ -163,6 +165,15 @@ export default function CheckoutPage() {
 
   const handleDeliveryChange = useCallback((next: Partial<DeliveryInfo>) => {
     setDelivery(next);
+    setDeliveryErrors((displayed) => {
+      if (Object.keys(displayed).length === 0) return displayed;
+      const current = validateDelivery(next, (key) => tRoot(key)).errors;
+      return Object.fromEntries(
+        Object.keys(displayed)
+          .filter((key) => current[key as keyof DeliveryValidationErrors])
+          .map((key) => [key, current[key as keyof DeliveryValidationErrors]]),
+      );
+    });
     if (next.method === "internal") {
       const signature = "internal";
       if (signature === lastDeliverySignatureRef.current) return;
@@ -182,7 +193,17 @@ export default function CheckoutPage() {
       delivery_method: next.method,
       delivery_courier: courier,
     });
-  }, []);
+  }, [tRoot]);
+
+  useEffect(() => {
+    if (!focusDeliveryError.current) return;
+    focusDeliveryError.current = false;
+    const control = formRef.current?.querySelector<HTMLElement>(
+      '[data-delivery-error-control][aria-invalid="true"]',
+    );
+    control?.focus({ preventScroll: true });
+    control?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  }, [deliveryErrors]);
 
   const validateEmail = useCallback(
     (value: string): string | null => {
@@ -226,6 +247,12 @@ export default function CheckoutPage() {
   const method = delivery.method;
   const currentCourier = delivery.office?.courier ?? delivery.door?.courier;
   const shippingCents = deliveryShippingCents(delivery, total_cents);
+  const codIneligible = paymentSettings !== null &&
+    total_cents + (shippingCents ?? 0) > paymentSettings.pay_on_delivery_max_cents;
+
+  useEffect(() => {
+    if (codIneligible && paymentMethod === "cod") setPaymentMethod(null);
+  }, [codIneligible, paymentMethod]);
 
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
@@ -257,6 +284,7 @@ export default function CheckoutPage() {
         normalized,
       } = validateDelivery(delivery, (k) => tRoot(k));
       if (!valid || !normalized) {
+        focusDeliveryError.current = true;
         setDeliveryErrors(dErrors);
         return;
       }
@@ -266,14 +294,22 @@ export default function CheckoutPage() {
 
       const availablePaymentMethods =
         paymentSettings?.available_payment_methods ?? [];
-      if (!availablePaymentMethods.includes(paymentMethod)) {
-        setSubmitError(t("paymentMethod.unavailable"));
+      if (!paymentMethod || !availablePaymentMethods.includes(paymentMethod)) {
+        setSubmitError(t("paymentMethod.required"));
         return;
       }
 
       const shippingCents = deliveryShippingCents(normalized, total_cents);
       if (shippingCents === null) {
         setSubmitError(t("delivery.shippingRequired"));
+        return;
+      }
+      if (paymentMethod === "cod" && paymentSettings &&
+          total_cents + shippingCents > paymentSettings.pay_on_delivery_max_cents) {
+        setPaymentMethod(null);
+        setSubmitError(t("paymentMethod.codUnavailable", {
+          amount: formatPrice(paymentSettings.pay_on_delivery_max_cents),
+        }));
         return;
       }
       setIsSubmitting(true);
@@ -371,6 +407,7 @@ export default function CheckoutPage() {
   const handlePaymentMethodChange = (method: PaymentMethod) => {
     paymentMethodTouched.current = true;
     setPaymentMethod(method);
+    setSubmitError(null);
   };
 
   if (isLoading) {
@@ -407,6 +444,7 @@ export default function CheckoutPage() {
 
         <div className="grid gap-12 lg:grid-cols-[1fr_400px]">
           <form
+            ref={formRef}
             id="checkout-form"
             onSubmit={handleSubmit}
             noValidate
@@ -588,10 +626,11 @@ export default function CheckoutPage() {
                 >
                   {availablePaymentMethods.map((method) => {
                     const label = t(`paymentMethod.${method}`);
+                    const disabled = method === "cod" && codIneligible;
                     return (
                       <label
                         key={method}
-                        className={`flex cursor-pointer items-start gap-3 rounded-brand border px-4 py-3 transition-colors ${
+                        className={`flex ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"} items-start gap-3 rounded-brand border px-4 py-3 transition-colors ${
                           paymentMethod === method
                             ? "border-primary/60 bg-primary/10"
                             : "border-border/35 bg-surface/60 hover:border-muted/40"
@@ -602,6 +641,8 @@ export default function CheckoutPage() {
                           name="payment_method"
                           value={method}
                           checked={paymentMethod === method}
+                          disabled={disabled}
+                          aria-describedby={method === "cod" ? "checkout-cod-description" : undefined}
                           onChange={() => handlePaymentMethodChange(method)}
                           aria-label={label}
                           className="mt-1 accent-primary"
@@ -616,8 +657,8 @@ export default function CheckoutPage() {
                             </span>
                           )}
                           {method === "cod" && (
-                            <span className="mt-1 block text-xs leading-5 text-muted/75">
-                              {t("paymentMethod.codCopy", {
+                            <span id="checkout-cod-description" className="mt-1 block text-xs leading-5 text-muted/75">
+                              {t(disabled ? "paymentMethod.codUnavailable" : "paymentMethod.codCopy", {
                                 amount: formatPrice(
                                   paymentSettings?.pay_on_delivery_max_cents ??
                                     5000,

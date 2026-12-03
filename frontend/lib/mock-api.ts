@@ -2772,6 +2772,13 @@ export async function createOrder(
       : data.payment_method === "bank_transfer"
         ? "bank_transfer"
         : "cod";
+  if (paymentMethod === "cod" && cart.total_cents + shipping_cents > mockAdminPaymentSettings.pay_on_delivery_max_cents) {
+    mockError(
+      "PAY_ON_DELIVERY_LIMIT_EXCEEDED",
+      "Order total exceeds the cash-on-delivery limit",
+      { total_cents: cart.total_cents + shipping_cents, max_cents: mockAdminPaymentSettings.pay_on_delivery_max_cents },
+    );
+  }
   const invoiceProfile = data.invoice_profile ?? null;
   const accountingClassificationState =
     invoiceProfile?.vat_identification_number
@@ -2803,6 +2810,8 @@ export async function createOrder(
     fulfillment_status: fulfillmentStatus,
     payment_method: paymentMethod,
     payment_status: paymentMethod === "cod" ? "cod_pending" : "pending",
+    payment_return_token: crypto.randomUUID(),
+    reserved_until: paymentMethod === "card" ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null,
     stripe_checkout_url: null,
     invoice_profile: invoiceProfile,
     accounting_currency: "EUR",
@@ -2880,6 +2889,33 @@ export async function createOrder(
   mockCartItems = [];
 
   return order;
+}
+
+export async function createStripeRetrySession(
+  orderId: string,
+  paymentReturnToken?: string | null,
+): Promise<{ stripe_checkout_url: string }> {
+  await delay();
+  const order = mockOrders.find((entry) => entry.id === orderId);
+  if (!order || !paymentReturnToken || order.payment_return_token !== paymentReturnToken) {
+    mockError("NOT_FOUND", "Order not found");
+  }
+  if (order.payment_status === "paid") mockError("ALREADY_PAID", "Order is already paid");
+  if (
+    order.payment_method !== "card" || order.status === "cancelled" ||
+    !["pending", "failed"].includes(order.payment_status) ||
+    !order.reserved_until || Date.parse(order.reserved_until) <= Date.now()
+  ) {
+    mockError("INVALID_PAYMENT_STATE", "This order cannot be paid by card");
+  }
+  if (!mockAdminPaymentSettings.card_payments_enabled) {
+    mockError("PAYMENT_METHOD_UNAVAILABLE", "Card payments are unavailable");
+  }
+  // Stay entirely local and leave payment pending; mock navigation is not proof of payment.
+  order.payment_status = "pending";
+  const locale = typeof window !== "undefined" && window.location.pathname.startsWith("/bg/") ? "bg" : "en";
+  const params = new URLSearchParams({ token: paymentReturnToken });
+  return { stripe_checkout_url: `/${locale}/orders/${encodeURIComponent(orderId)}/confirmation?${params}` };
 }
 
 export async function getDeliverySettings(): Promise<DeliverySettingsResponse> {

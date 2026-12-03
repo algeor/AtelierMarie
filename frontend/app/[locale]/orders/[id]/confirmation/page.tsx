@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { CourierTrackingSummary } from "@/components/orders/CourierTrackingSummary";
 import { DeliveryDetails } from "@/components/checkout/DeliveryDetails";
 import type { OrderResponse } from "@/lib/types";
+import { canRetryPayment, paymentOrderHref } from "@/lib/paymentRecovery";
 
 function getBankDetails() {
   return {
@@ -41,6 +42,16 @@ export default function OrderConfirmationPage() {
   const [order, setOrder] = useState<OrderResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [refreshCount, setRefreshCount] = useState(0);
+  const refreshInFlight = useRef(false);
+
+  function refreshStatus() {
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
+    setIsLoading(true);
+    setRefreshCount((count) => count + 1);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -48,6 +59,8 @@ export default function OrderConfirmationPage() {
     async function fetchOrder() {
       setIsLoading(true);
       setError(null);
+      setNotFound(false);
+      refreshInFlight.current = true;
 
       try {
         const data = await getOrder(orderId, paymentReturnToken);
@@ -57,6 +70,9 @@ export default function OrderConfirmationPage() {
       } catch (err) {
         if (!cancelled) {
           if (err instanceof ApiError) {
+            const inaccessible = ["NOT_FOUND", "UNAUTHORIZED", "FORBIDDEN"].includes(err.code);
+            setNotFound(inaccessible);
+            if (inaccessible) setOrder(null);
             setError(getLocalizedError(err.code));
           } else {
             console.error("Order fetch failed:", err);
@@ -66,22 +82,23 @@ export default function OrderConfirmationPage() {
       } finally {
         if (!cancelled) {
           setIsLoading(false);
+          refreshInFlight.current = false;
         }
       }
     }
 
     fetchOrder();
     // Refresh cart to sync with backend (backend cleared it after order)
-    refreshCart();
+    if (refreshCount === 0) refreshCart();
 
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orderId, paymentReturnToken, getLocalizedError, t]);
+  }, [orderId, paymentReturnToken, getLocalizedError, t, refreshCount]);
 
   // Loading state
-  if (isLoading) {
+  if (isLoading && !order) {
     return (
       <main className="bg-page px-4 py-12 text-text sm:px-6">
         <div className="editorial-soft-panel mx-auto max-w-2xl rounded-brand p-8">
@@ -99,31 +116,38 @@ export default function OrderConfirmationPage() {
   }
 
   // Error state
-  if (error || !order) {
+  if (!order) {
     return (
       <main className="bg-page px-4 py-12 text-text sm:px-6">
         <div className="editorial-soft-panel mx-auto max-w-2xl rounded-brand p-8 text-center">
           <h1 className="mb-4 font-heading text-2xl text-text">
-            {t("notFound")}
+            {t(notFound ? "notFound" : "loadErrorTitle")}
           </h1>
           <p className="mb-6 text-muted">{error ?? t("notFoundDescription")}</p>
-          <Link href="/products">
-            <Button variant="primary" size="lg">
-              {tCart("continueShopping")}
+          {!notFound && (
+            <Button onClick={refreshStatus} isLoading={isLoading} className="mb-4 min-h-11">
+              {tPayment("refreshStatus")}
             </Button>
+          )}
+          <Link href="/products" className="block rounded-brand px-6 py-3 font-medium underline focus-visible:ring-2 focus-visible:ring-focus">
+            {tCart("continueShopping")}
           </Link>
         </div>
       </main>
     );
   }
 
+  const recoveryToken = paymentReturnToken || order.payment_return_token || null;
+  const retryAvailable = canRetryPayment(order, recoveryToken);
   const paymentMessage =
     order.payment_method === "card"
       ? order.payment_status === "paid"
         ? tPayment("returnPaid")
         : order.payment_status === "failed"
           ? tPayment("returnFailed")
-          : tPayment("returnPending")
+          : order.payment_status === "pending"
+            ? tPayment("returnPending")
+            : tPayment(`status.${order.payment_status}`)
       : order.payment_method === "cod"
         ? tPayment("codConfirmation")
         : order.payment_method === "bank_transfer" &&
@@ -147,7 +171,13 @@ export default function OrderConfirmationPage() {
     <main className="bg-page px-4 py-12 text-text sm:px-6">
       <div className="editorial-soft-panel mx-auto max-w-2xl rounded-brand p-8">
         <h1 className="mb-2 font-heading text-3xl text-text">
-          {t("orderConfirmationMessage")}
+          {order.status === "cancelled"
+            ? t("status.cancelled")
+            : order.payment_method === "card" && order.payment_status !== "paid"
+              ? ["pending", "failed"].includes(order.payment_status)
+                ? tPayment("confirmationPending")
+                : tPayment(`status.${order.payment_status}`)
+              : t("orderConfirmationMessage")}
         </h1>
         <p className="mb-8 text-muted">{t("orderNumber", { id: order.id })}</p>
 
@@ -156,9 +186,27 @@ export default function OrderConfirmationPage() {
             className={`mb-6 rounded-brand border px-4 py-3 text-sm font-medium ${paymentMessageClass}`}
             role="status"
           >
-            {paymentMessage}
+            {order.status === "cancelled" ? t("status.cancelled") : paymentMessage}
           </div>
         )}
+
+        {error && <p role="alert" className="mb-4 text-sm text-error">{error}</p>}
+        {order.payment_method === "card" && order.payment_status !== "paid" && !retryAvailable && (
+          <p className="mb-4 text-sm text-muted">{tPayment("retryUnavailable")}</p>
+        )}
+        <div className="mb-6 flex flex-wrap gap-3">
+          <Button onClick={refreshStatus} isLoading={isLoading} variant="secondary" className="min-h-11">
+            {tPayment("refreshStatus")}
+          </Button>
+          {retryAvailable && (
+            <Link href={paymentOrderHref(orderId, recoveryToken, "/retry-payment")} className="inline-flex min-h-11 items-center rounded-brand bg-primary px-4 py-2 text-primary-foreground focus-visible:ring-2 focus-visible:ring-focus">
+              {tPayment(order.payment_status === "failed" ? "retryPayment" : "continuePayment")}
+            </Link>
+          )}
+          <Link href={paymentOrderHref(orderId, recoveryToken)} className="inline-flex min-h-11 items-center rounded-brand px-4 py-2 underline focus-visible:ring-2 focus-visible:ring-focus">
+            {tPayment("viewOrder")}
+          </Link>
+        </div>
 
         {order.fulfillment_status === "awaiting_production" && (
           <div className="mb-6 rounded-brand border border-warning/25 bg-warning/10 px-4 py-3 text-sm leading-6 text-warning">
@@ -292,10 +340,8 @@ export default function OrderConfirmationPage() {
         <DeliveryDetails order={order} />
 
         {/* Continue shopping */}
-        <Link href="/products">
-          <Button variant="primary" size="lg">
-            {tCart("continueShopping")}
-          </Button>
+        <Link href="/products" className="inline-flex min-h-12 items-center rounded-brand bg-primary px-6 py-3 font-medium text-primary-foreground focus-visible:ring-2 focus-visible:ring-focus">
+          {tCart("continueShopping")}
         </Link>
       </div>
     </main>

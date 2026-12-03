@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { getOrder } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
+import { canRetryPayment, paymentOrderHref } from "@/lib/paymentRecovery";
 import { OrderStatusBadge } from "@/components/orders/OrderStatusBadge";
 import { StatusTimeline } from "@/components/orders/StatusTimeline";
 import { CourierTrackingSummary } from "@/components/orders/CourierTrackingSummary";
@@ -274,12 +275,9 @@ export default function OrderDetailPage() {
             )}
 
             {/* Retry payment link for card orders with pending/failed payment */}
-            {order.payment_method === "card" &&
-              (order.payment_status === "pending" ||
-                order.payment_status === "failed") &&
-              paymentReturnToken && (
+            {canRetryPayment(order, paymentReturnToken) && (
                 <Link
-                  href={`/orders/${order.id}/retry-payment?token=${encodeURIComponent(paymentReturnToken)}`}
+                  href={paymentOrderHref(order.id, paymentReturnToken, "/retry-payment")}
                   className="inline-flex items-center text-sm font-medium text-accent underline underline-offset-2 transition-colors duration-fast hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 >
                   {tPayment("retryPayment")}

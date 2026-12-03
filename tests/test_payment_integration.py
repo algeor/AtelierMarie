@@ -32,7 +32,10 @@ from app.services.order_service import (
 from app.services.payment_service import (
     InvalidRetryStateError,
     InvalidRetryTokenError,
+    PaymentAlreadyPaidError,
+    PaymentInProgressError,
     StripeRefundActionError,
+    StripeSessionError,
     create_checkout_session,
     create_checkout_session_async,
     create_retry_session,
@@ -1108,6 +1111,7 @@ class TestPaymentSecurityEdges:
 
         unit_amount = captured["line_items"][0]["price_data"]["unit_amount"]
         assert unit_amount == order["total_cents"]
+        assert captured["idempotency_key"] == f"checkout:{order['id']}"
 
     async def test_async_stripe_checkout_offloads_provider_call_and_persists(self, conn, delivery):
         import sys
@@ -1200,6 +1204,11 @@ class TestPaymentSecurityEdges:
             @staticmethod
             def create(**kwargs):
                 calls.append(kwargs)
+                return FakeSession()
+
+            @staticmethod
+            def retrieve(session_id):
+                assert session_id == "cs_retry_new"
                 return FakeSession()
 
         fake_stripe = types.ModuleType("stripe")
@@ -1702,3 +1711,221 @@ class TestOrderCancelledTemplate:
     def test_refund_language_absent_for_failed_card(self):
         body = self._render("card", "failed")
         assert "refund" not in body.lower()
+
+
+class TestCheckoutRecoverySafety:
+    @staticmethod
+    def provider_session(status="open"):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            id="cs_recovery",
+            url="https://checkout.example/recovery",
+            status=status,
+            payment_intent=None,
+        )
+
+    async def test_concurrent_initial_and_retry_preparation_is_nonblocking(
+        self, conn, delivery, worker_database_url
+    ):
+        import asyncio
+
+        from psycopg.rows import dict_row
+
+        from app.services.payment_service import prepare_retry_session
+
+        order = _do_checkout(conn, delivery, payment_method="card")
+        entered = threading.Event()
+        release = threading.Event()
+
+        def provider(*_args):
+            entered.set()
+            assert release.wait(5)
+            return self.provider_session()
+
+        with patch(
+            "app.services.payment_service._create_stripe_checkout_session", side_effect=provider
+        ):
+            first = asyncio.create_task(
+                create_checkout_session_async(
+                    conn,
+                    order,
+                    "https://shop.example/success",
+                    "https://shop.example/cancel",
+                    "test",
+                )
+            )
+            try:
+                assert await asyncio.to_thread(entered.wait, 5)
+                with psycopg.connect(worker_database_url, row_factory=dict_row) as second:
+                    with pytest.raises(PaymentInProgressError):
+                        prepare_retry_session(second, order["id"], order["payment_return_token"])
+            finally:
+                release.set()
+                assert await first == "https://checkout.example/recovery"
+        conn.commit()
+        # Completion releases the cross-process guard.
+        with psycopg.connect(worker_database_url, row_factory=dict_row) as second:
+            recovered, _ = prepare_retry_session(second, order["id"], order["payment_return_token"])
+            assert recovered["stripe_checkout_session_id"] == "cs_recovery"
+
+    def test_timeout_replays_the_same_provider_idempotency_key(self, conn, delivery):
+        import sys
+        import types
+
+        order = _do_checkout(conn, delivery, payment_method="card")
+        calls = []
+        session = self.provider_session()
+
+        def create(**kwargs):
+            calls.append(kwargs)
+            if len(calls) == 1:
+                # Stripe accepted the request; the caller did not receive its response.
+                raise TimeoutError("response lost")
+            return session
+
+        stripe = types.SimpleNamespace(
+            checkout=types.SimpleNamespace(Session=types.SimpleNamespace(create=create))
+        )
+        with patch.dict(sys.modules, {"stripe": stripe}):
+            with pytest.raises(StripeSessionError):
+                create_checkout_session(
+                    conn,
+                    order,
+                    "https://shop.example/success",
+                    "https://shop.example/cancel",
+                    "test",
+                )
+            conn.rollback()
+            url = create_retry_session(
+                conn,
+                order["id"],
+                order["payment_return_token"],
+                "https://shop.example/success",
+                "https://shop.example/cancel",
+                "test",
+            )
+        assert url == session.url
+        assert len(calls) == 2
+        assert calls[0] == calls[1]
+        assert calls[0]["idempotency_key"] == f"checkout:{order['id']}"
+
+    def test_persistence_failure_does_not_rotate_the_provider_key(self, conn, delivery):
+        import sys
+        import types
+
+        from app.services.payment_service import _persist_checkout_session
+
+        order = _do_checkout(conn, delivery, payment_method="card")
+        session = self.provider_session()
+        create = MagicMock(return_value=session)
+        stripe = types.SimpleNamespace(
+            checkout=types.SimpleNamespace(Session=types.SimpleNamespace(create=create))
+        )
+        with patch.dict(sys.modules, {"stripe": stripe}):
+            with patch(
+                "app.services.payment_service._persist_checkout_session",
+                side_effect=RuntimeError("database unavailable"),
+            ):
+                with pytest.raises(RuntimeError):
+                    create_checkout_session(
+                        conn,
+                        order,
+                        "https://shop.example/success",
+                        "https://shop.example/cancel",
+                        "test",
+                    )
+            conn.rollback()
+            with patch(
+                "app.services.payment_service._persist_checkout_session",
+                wraps=_persist_checkout_session,
+            ):
+                assert (
+                    create_retry_session(
+                        conn,
+                        order["id"],
+                        order["payment_return_token"],
+                        "https://shop.example/success",
+                        "https://shop.example/cancel",
+                        "test",
+                    )
+                    == session.url
+                )
+        assert create.call_args_list[0] == create.call_args_list[1]
+
+    @pytest.mark.parametrize("provider_status", ["complete", "expired", "unknown"])
+    def test_closed_existing_session_is_never_replaced(self, conn, delivery, provider_status):
+        import sys
+        import types
+
+        order = _do_checkout(conn, delivery, payment_method="card")
+        conn.execute(
+            "UPDATE orders SET stripe_checkout_session_id = %s WHERE id = %s",
+            ("cs_recovery", order["id"]),
+        )
+        conn.commit()
+        create = MagicMock()
+        retrieve = MagicMock(return_value=self.provider_session(provider_status))
+        stripe = types.SimpleNamespace(
+            checkout=types.SimpleNamespace(
+                Session=types.SimpleNamespace(create=create, retrieve=retrieve)
+            )
+        )
+        with patch.dict(sys.modules, {"stripe": stripe}):
+            with pytest.raises(InvalidRetryStateError):
+                create_retry_session(
+                    conn,
+                    order["id"],
+                    order["payment_return_token"],
+                    "https://shop.example/success",
+                    "https://shop.example/cancel",
+                    "test",
+                )
+        create.assert_not_called()
+        retrieve.assert_called_once_with("cs_recovery")
+
+    @pytest.mark.parametrize(
+        "change, exception",
+        [
+            ("payment_status = 'paid'", PaymentAlreadyPaidError),
+            ("status = 'cancelled'", InvalidRetryStateError),
+            ("reserved_until = clock_timestamp() - INTERVAL '1 second'", InvalidRetryStateError),
+        ],
+    )
+    async def test_state_change_during_provider_call_is_preserved(
+        self, conn, delivery, change, exception, worker_database_url
+    ):
+        order = _do_checkout(conn, delivery, payment_method="card")
+        dsn = worker_database_url
+
+        def provider(*_args):
+            with psycopg.connect(dsn) as other:
+                other.execute(f"UPDATE orders SET {change} WHERE id = %s", (order["id"],))
+            return self.provider_session()
+
+        with (
+            patch(
+                "app.services.payment_service._create_stripe_checkout_session", side_effect=provider
+            ),
+            patch(
+                "app.services.payment_service.expire_checkout_session", return_value=True
+            ) as expire,
+        ):
+            with pytest.raises(exception):
+                await create_checkout_session_async(
+                    conn,
+                    order,
+                    "https://shop.example/success",
+                    "https://shop.example/cancel",
+                    "test",
+                )
+        expire.assert_called_once_with("cs_recovery", "test")
+        row = conn.execute(
+            "SELECT payment_status, status, stripe_checkout_session_id FROM orders WHERE id = %s",
+            (order["id"],),
+        ).fetchone()
+        assert row["stripe_checkout_session_id"] is None
+        if exception is PaymentAlreadyPaidError:
+            assert row["payment_status"] == "paid"
+        elif change.startswith("status"):
+            assert row["status"] == "cancelled"

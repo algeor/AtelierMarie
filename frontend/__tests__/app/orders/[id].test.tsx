@@ -97,6 +97,7 @@ describe("OrderDetailPage", () => {
       ...mockOrder,
       payment_method: "card",
       payment_status: "failed",
+      reserved_until: new Date(Date.now() + 60_000).toISOString(),
     });
     renderWithIntl(<OrderDetailPage />);
 
@@ -112,6 +113,7 @@ describe("OrderDetailPage", () => {
       ...mockOrder,
       payment_method: "card",
       payment_status: "failed",
+      reserved_until: new Date(Date.now() + 60_000).toISOString(),
     });
     renderWithIntl(<OrderDetailPage />);
 
@@ -121,7 +123,7 @@ describe("OrderDetailPage", () => {
     expect(mockedGetOrder).toHaveBeenCalledWith(mockOrder.id, "return-token");
     expect(screen.getByText("Retry payment")).toHaveAttribute(
       "href",
-      `/orders/${mockOrder.id}/retry-payment?token=return-token`
+      `/orders/${mockOrder.id}/retry-payment?payment_return_token=return-token`
     );
   });
 

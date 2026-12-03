@@ -474,8 +474,8 @@
     "closeCart": "Close cart",
     "remove": "Remove",
     "removeFromCart": "Remove {name} from cart",
-    "decreaseQuantity": "Decrease quantity",
-    "increaseQuantity": "Increase quantity",
+    "decreaseQuantity": "Decrease quantity of {name}",
+    "increaseQuantity": "Increase quantity of {name}",
     "dismissError": "Dismiss error",
     "stockLimit": "Only {count} available",
     "itemLimit": "Maximum {count} per item",
@@ -524,7 +524,7 @@
     "placingOrder": "Placing order...",
     "unavailableItems": "Some items are no longer available. Please review your cart.",
     "genericError": "Something went wrong. Please try again.",
-    "craftedLaterNotice": "Some items in this order will be crafted after purchase. Payment is collected now to reserve the order.",
+    "craftedLaterNotice": "Some items will be crafted after purchase. We will ship your order when all items are ready.",
     "shipsWhenCompleteNotice": "This order ships only when every item is ready.",
     "paymentMethod": {
       "label": "Payment method",
@@ -533,7 +533,9 @@
       "bank_transfer": "Bank transfer",
       "cardCopy": "Your items are reserved for 15 minutes while you complete card payment.",
       "codCopy": "Payment is collected when your order is delivered. Available up to {amount}.",
-      "unavailable": "Payment is currently unavailable. Please contact us to place this order."
+      "unavailable": "Payment is currently unavailable. Please contact us to place this order.",
+      "codUnavailable": "Cash on delivery is available only for totals up to {amount}, including delivery. Choose another payment method.",
+      "required": "Please select an available payment method."
     },
     "delivery": {
       "sectionTitle": "Delivery",
@@ -642,7 +644,9 @@
     "noOrdersDescription": "Browse our collection and place your first order.",
     "startShopping": "Start Shopping",
     "loadingError": "Something went wrong loading your orders",
-    "craftedLaterNotice": "Some items are being crafted after purchase. Your order stays paid and reserved while we finish it.",
+    "loadErrorTitle": "Could not load order",
+    "loadErrorDescription": "There was a problem loading this order. Please try again.",
+    "craftedLaterNotice": "Some items are being crafted for your order. We will ship it when all items are ready.",
     "shipsWhenCompleteNotice": "Your order will ship only when the full order is ready.",
     "filters": {
       "searchLabel": "Search orders",
@@ -733,7 +737,15 @@
       "bankBic": "BIC",
       "bankAmount": "Amount",
       "bankReference": "Reference",
-      "bankNote": "Use the reference above so we can match your transfer to your order."
+      "bankNote": "Use the reference above so we can match your transfer to your order.",
+      "refreshStatus": "Refresh payment status",
+      "continuePayment": "Continue payment",
+      "viewOrder": "View order",
+      "retryUnavailable": "Payment cannot be continued for this order. View the order for its current status.",
+      "retryInProgress": "A payment request is already in progress. Refresh the status before trying again.",
+      "retryRateLimited": "Too many payment attempts. Please wait before trying again.",
+      "retryReady": "Your order is awaiting payment. Continue to the secure payment page when you are ready.",
+      "confirmationPending": "Order received — payment not yet confirmed"
     },
     "subtotal": "Subtotal",
     "shipping": "Delivery",

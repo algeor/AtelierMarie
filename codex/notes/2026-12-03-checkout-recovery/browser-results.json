@@ -1,0 +1,78 @@
+[
+  {
+    "locale": "en",
+    "width": 320,
+    "height": 568,
+    "targets": [
+      {
+        "name": "Decrease quantity of Lavender Dreams",
+        "width": 44,
+        "height": 44,
+        "top": 185,
+        "bottom": 229
+      },
+      {
+        "name": "Increase quantity of Lavender Dreams",
+        "width": 44,
+        "height": 44,
+        "top": 185,
+        "bottom": 229
+      },
+      {
+        "name": "Remove Lavender Dreams from cart",
+        "width": 44,
+        "height": 44,
+        "top": 185,
+        "bottom": 229
+      }
+    ],
+    "invalid": {
+      "name": "delivery-method",
+      "invalid": "true",
+      "top": 273,
+      "bottom": 289
+    },
+    "status": "passed",
+    "paymentApiWrites": 0,
+    "blockedRequests": [],
+    "pageErrors": []
+  },
+  {
+    "locale": "bg",
+    "width": 320,
+    "height": 568,
+    "targets": [
+      {
+        "name": "Намали количеството на Lavender Dreams",
+        "width": 44,
+        "height": 44,
+        "top": 185,
+        "bottom": 229
+      },
+      {
+        "name": "Увеличи количеството на Lavender Dreams",
+        "width": 44,
+        "height": 44,
+        "top": 185,
+        "bottom": 229
+      },
+      {
+        "name": "Премахни Lavender Dreams от кошницата",
+        "width": 44,
+        "height": 44,
+        "top": 185,
+        "bottom": 229
+      }
+    ],
+    "invalid": {
+      "name": "delivery-method",
+      "invalid": "true",
+      "top": 274,
+      "bottom": 290
+    },
+    "status": "passed",
+    "paymentApiWrites": 0,
+    "blockedRequests": [],
+    "pageErrors": []
+  }
+]

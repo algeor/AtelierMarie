@@ -96,7 +96,7 @@ export function CartDrawer() {
           )}
         >
           {/* Header */}
-          <div className="flex items-center justify-between border-b editorial-divider px-6 py-4">
+          <div className="flex shrink-0 items-center justify-between border-b editorial-divider px-6 py-4">
             <h2 className="font-heading text-xl text-text">{t("title")}</h2>
             <button
               onClick={closeDrawer}
@@ -127,7 +127,7 @@ export function CartDrawer() {
 
           {/* Error banner */}
           {error && (
-            <div className="mx-6 mt-4 flex items-start gap-2 rounded-brand border border-error/20 bg-error/10 p-3 text-error">
+            <div className="mx-6 mt-4 flex shrink-0 items-start gap-2 rounded-brand border border-error/20 bg-error/10 p-3 text-error">
               <p className="flex-1 text-sm">{error}</p>
               <button
                 onClick={dismissError}
@@ -158,7 +158,7 @@ export function CartDrawer() {
           )}
 
           {/* Content */}
-          <div className="flex-1 overflow-y-auto px-6 py-4">
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
             {!hasAvailableItems && !hasUnavailableItems ? (
               <div className="flex h-full flex-col items-center justify-center text-center">
                 <svg
@@ -221,6 +221,7 @@ export function CartDrawer() {
                           <button
                             type="button"
                             onClick={() => removeItem(item.product_id)}
+                            aria-label={t("removeFromCart", { name: item.product_name })}
                             className={cn(
                               "min-h-[44px] shrink-0 rounded-brand px-3 text-sm font-medium text-warning underline underline-offset-4",
                               "hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-warning focus-visible:ring-offset-2 focus-visible:ring-offset-page",
@@ -233,21 +234,25 @@ export function CartDrawer() {
                     </ul>
                   </div>
                 )}
+                {hasAvailableItems && (
+                  <div className="mt-4 space-y-4">
+                    <div className="editorial-note-panel rounded-brand px-3 py-2 text-xs text-muted">
+                      {amountToFreeShipping > 0
+                        ? t("amountToFreeShipping", {
+                            amount: formatPrice(amountToFreeShipping),
+                          })
+                        : t("freeShippingUnlocked")}
+                    </div>
+                    <PurchaseAssurance variant="cart" />
+                  </div>
+                )}
               </div>
             )}
           </div>
 
           {/* Footer */}
           {hasAvailableItems && (
-            <div className="space-y-4 border-t editorial-divider px-6 py-4">
-              <div className="editorial-note-panel rounded-brand px-3 py-2 text-xs text-muted">
-                {amountToFreeShipping > 0
-                  ? t("amountToFreeShipping", {
-                      amount: formatPrice(amountToFreeShipping),
-                    })
-                  : t("freeShippingUnlocked")}
-              </div>
-              <PurchaseAssurance variant="cart" />
+            <div className="shrink-0 space-y-4 border-t editorial-divider px-6 py-4">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-medium text-muted">
                   {t("subtotal")}
