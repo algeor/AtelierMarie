@@ -1,6 +1,6 @@
 """Saved product service for account shortlists."""
 
-from app.database import DbConnection, require_row
+from app.database import DbConnection, lock_user_for_write, require_row
 from app.services import pricing, product_image_service, product_video_service, taxonomy_service
 from app.services.product_service import (
     Locale,
@@ -22,6 +22,7 @@ def _ensure_public_product_exists(conn: DbConnection, product_id: str) -> None:
 
 def save_product(conn: DbConnection, *, user_id: str, product_id: str) -> None:
     """Save an active product for a user."""
+    lock_user_for_write(conn, user_id)
     _ensure_public_product_exists(conn, product_id)
     conn.execute(
         """

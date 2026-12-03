@@ -1,6 +1,9 @@
 """Admin response models — dashboard stats."""
 
-from pydantic import BaseModel, Field
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.models.products import ProductAdminResponse
 
@@ -68,3 +71,54 @@ class LowStockProductsResponse(BaseModel):
     products: list[ProductAdminResponse]
     total: int
     threshold: int
+
+
+class ErasureRequest(BaseModel):
+    """Admin-verified identity; execution requires a stable retry identifier."""
+
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["preview", "execute"] = "preview"
+    operation_id: UUID | None = None
+    email: EmailStr | None = None
+    user_id: str | None = Field(default=None, min_length=1, max_length=128)
+    session_ids: list[str] = Field(default_factory=list, max_length=100)
+
+    @field_validator("email", "user_id", mode="before")
+    @classmethod
+    def strip_identity(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("session_ids")
+    @classmethod
+    def validate_sessions(cls, values: list[str]) -> list[str]:
+        if any(not value.strip() or len(value) > 128 for value in values):
+            raise ValueError("session identifiers must be nonempty and at most 128 characters")
+        return sorted(set(value.strip() for value in values))
+
+    @model_validator(mode="after")
+    def require_identity(self) -> "ErasureRequest":
+        if self.email is None and self.user_id is None:
+            raise ValueError("email or user_id is required; sessions are supporting evidence")
+        if self.mode == "execute" and self.operation_id is None:
+            raise ValueError("operation_id is required for execution and retry")
+        return self
+
+
+class ErasureCounts(BaseModel):
+    matched: int = 0
+    changed: int = 0
+    deleted: int = 0
+    retained: int = 0
+    blocked: int = 0
+    pending: int = 0
+
+
+class ErasureResult(BaseModel):
+    operation_id: str | None = None
+    status: Literal["preview", "local_committed", "retry_required", "review_required", "complete"]
+    counts: dict[str, ErasureCounts] = Field(default_factory=dict)
+    conflicts: list[str] = Field(default_factory=list)
+    retained_reasons: list[str] = Field(default_factory=list)
+    manual_follow_up: list[str] = Field(default_factory=list)
+    analytics_complete: bool = False
+    repeated: bool = False

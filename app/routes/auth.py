@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from app.config import get_settings
-from app.database import get_db
+from app.database import get_db, lock_session_for_write
 from app.dependencies.auth import get_current_user
 from app.dependencies.session import require_session
 from app.middleware.session import rotate_session_in_transaction
@@ -87,6 +87,7 @@ async def callback(
 
         # Upsert user, rotate the anonymous session, and backfill anonymous orders.
         with get_db() as conn:
+            lock_session_for_write(conn, session_id)
             user = auth_service.upsert_user(
                 conn,
                 google_claims["sub"],

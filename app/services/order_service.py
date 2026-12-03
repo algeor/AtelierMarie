@@ -23,7 +23,7 @@ from app.constants import (
     ShippingPriceSource,
     tracking_url_for,
 )
-from app.database import DbConnection, require_row
+from app.database import DbConnection, lock_session_for_write, require_row
 from app.models.delivery import DeliveryInfo
 from app.models.orders import FulfillmentStatus, InvoiceProfile, OrderStatus
 from app.services import (
@@ -759,9 +759,7 @@ class InvalidFulfillmentTransitionError(OrderServiceError):
     def __init__(self, order_id: str, status: str) -> None:
         self.order_id = order_id
         self.status = status
-        super().__init__(
-            "Only pending or confirmed orders can be marked ready for shipment"
-        )
+        super().__init__("Only pending or confirmed orders can be marked ready for shipment")
 
 
 class OrderNotFoundError(OrderServiceError):
@@ -1039,6 +1037,7 @@ def checkout(
     delivery_details_json = json.dumps(delivery_details, ensure_ascii=False)
 
     with conn.transaction():
+        lock_session_for_write(conn, session_id, user_id)
         # Serialize order-number / internal_sequence allocation across concurrent
         # checkouts (see _CHECKOUT_SEQUENCE_LOCK_KEY). Held until this transaction
         # ends, so the MAX(internal_sequence)+1 read below cannot race.

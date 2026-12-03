@@ -59,6 +59,8 @@ from app.models.admin import (
     AdminAlertListResponse,
     AdminAlertResponse,
     DashboardResponse,
+    ErasureRequest,
+    ErasureResult,
     LowStockProductsResponse,
 )
 from app.models.analytics import (
@@ -160,6 +162,7 @@ from app.services import (
     econt_settings_service,
     expense_product_cost_service,
     finance_period_service,
+    gdpr_service,
     product_image_service,
     product_service,
     product_video_service,
@@ -3868,3 +3871,48 @@ async def admin_set_primary_product_image(
     except product_image_service.ProductImageNotFoundError:
         return error_response(404, "image_not_found", "Product image not found")
     return ProductImage(**image)
+
+
+@router.post("/gdpr/erasure", response_model=ErasureResult)
+async def admin_erase_customer(
+    body: ErasureRequest,
+    request: Request,
+    admin_user: Annotated[UserResponse | None, Depends(require_admin)],
+) -> ErasureResult | JSONResponse:
+    """Preview or execute an admin-verified customer request with retry progress."""
+    headers = {"Cache-Control": "no-store"}
+    if request.headers.get("content-type", "").split(";", 1)[0].lower() != "application/json":
+        return JSONResponse(
+            status_code=415,
+            headers=headers,
+            content={
+                "error": {
+                    "code": "JSON_REQUIRED",
+                    "message": "Use application/json",
+                    "details": None,
+                }
+            },
+        )
+    try:
+        result = await run_in_threadpool(
+            gdpr_service.erase_data_subject,
+            body,
+            actor_user_id=admin_user.id if admin_user else None,
+        )
+    except gdpr_service.ErasureConflictError as exc:
+        return JSONResponse(
+            status_code=409,
+            headers=headers,
+            content={
+                "error": {
+                    "code": "ERASURE_REQUIRES_REVIEW",
+                    "message": "Review the erasure scope",
+                    "details": exc.result.model_dump(),
+                }
+            },
+        )
+    return JSONResponse(
+        status_code=202 if result.status == "retry_required" else 200,
+        headers=headers,
+        content=result.model_dump(),
+    )

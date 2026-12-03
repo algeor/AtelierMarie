@@ -254,3 +254,44 @@ def cleanup_expired_sessions() -> int:
     with get_db() as conn, conn.cursor() as cur:
         cur.execute("DELETE FROM sessions WHERE expires_at < CURRENT_TIMESTAMP")
         return cur.rowcount
+
+
+class SessionRevokedError(RuntimeError):
+    """An in-flight request attempted to write through an erased session."""
+
+
+def lock_session_for_write(conn: DbConnection, session_id: str, user_id: str | None = None) -> None:
+    """Serialize session-keyed writes with erasure without locking whole tables.
+
+    Legacy service callers can use sessions without rows. A saved erasure scope
+    distinguishes those from revoked sessions, which must not be resurrected.
+    """
+    conn.execute(
+        "SELECT pg_advisory_xact_lock_shared(hashtextextended(%s, 0))",
+        ("gdpr-session:" + session_id,),
+    )
+    row = conn.execute(
+        "SELECT user_id FROM sessions WHERE id = %s FOR SHARE", (session_id,)
+    ).fetchone()
+    if row is not None:
+        if user_id is not None and row["user_id"] is not None and row["user_id"] != user_id:
+            raise SessionRevokedError("Session identity changed; refresh and retry")
+        if user_id is not None:
+            lock_user_for_write(conn, user_id)
+        return
+    from psycopg.types.json import Jsonb
+
+    erased = conn.execute(
+        "SELECT 1 FROM gdpr_erasure_operations WHERE scope_json @> %s LIMIT 1",
+        (Jsonb({"session_ids": [session_id]}),),
+    ).fetchone()
+    if erased:
+        raise SessionRevokedError("Session was erased; refresh and retry")
+    if user_id is not None:
+        lock_user_for_write(conn, user_id)
+
+
+def lock_user_for_write(conn: DbConnection, user_id: str) -> None:
+    row = conn.execute("SELECT email FROM users WHERE id = %s FOR SHARE", (user_id,)).fetchone()
+    if row and row["email"] == "erased-" + user_id + "@invalid":
+        raise SessionRevokedError("Account was erased; sign in again")

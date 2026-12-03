@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import threading
 import uuid
+from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from functools import wraps
 from pathlib import Path
-from typing import Any
+from typing import Any, ParamSpec, TypeVar
 
 import structlog
 
@@ -132,12 +135,44 @@ class AnalyticsValidationError(ValueError):
 # and isolated, so the contention cost is negligible.
 _duckdb_lock = threading.RLock()
 
+_storage_depth = threading.local()
+_P = ParamSpec("_P")
+_T = TypeVar("_T")
+
+
+@contextmanager
+def _storage_lock():
+    """Serialize JSONL and DuckDB changes across threads and local processes."""
+    with _duckdb_lock:
+        if getattr(_storage_depth, "active", False):
+            yield
+            return
+        path = Path(get_settings().analytics_duckdb_path).with_suffix(".lock")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a+b") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            _storage_depth.active = True
+            try:
+                yield
+            finally:
+                _storage_depth.active = False
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def _serialized_storage(fn: Callable[_P, _T]) -> Callable[_P, _T]:
+    @wraps(fn)
+    def wrapped(*args: _P.args, **kwargs: _P.kwargs) -> _T:
+        with _storage_lock():
+            return fn(*args, **kwargs)
+
+    return wrapped
+
 
 @contextmanager
 def _duckdb_connect(path: str):
     import duckdb
 
-    with _duckdb_lock:
+    with _storage_lock():
         conn = duckdb.connect(path)
         try:
             yield conn
@@ -173,6 +208,9 @@ def record_consent(
         raise AnalyticsValidationError("analytics consent version is not current")
     normalized_locale = locale if locale in {"en", "bg"} else "en"
     with get_db() as conn:
+        from app.database import lock_session_for_write
+
+        lock_session_for_write(conn, session_id)
         conn.execute(
             """
             INSERT INTO analytics_consents (
@@ -208,6 +246,7 @@ def _display_range(start_date: str | None, end_date: str | None) -> tuple[str, s
     return start, end
 
 
+@_serialized_storage
 def initialize_storage() -> None:
     """Initialize analytics JSONL/DuckDB storage when analytics is enabled."""
     settings = get_settings()
@@ -391,6 +430,7 @@ def _event_exists(event_id: str, session_id: str) -> bool:
     return row is not None
 
 
+@_serialized_storage
 def _append_jsonl(event: dict[str, Any]) -> None:
     settings = get_settings()
     path = Path(settings.analytics_events_jsonl_path)
@@ -439,7 +479,8 @@ def _insert_duckdb(event: dict[str, Any]) -> None:
     _set_state("duckdb_load_status", "ok")
 
 
-def ingest_events(
+@_serialized_storage
+def _ingest_events_locked(
     events: list[AnalyticsEventRequest],
     *,
     session_id: str | None,
@@ -488,6 +529,7 @@ def ingest_events(
     return {"accepted": accepted, "duplicates": duplicates, "disabled": False}
 
 
+@_serialized_storage
 def load_jsonl_to_duckdb() -> int:
     """Load missing JSONL events into DuckDB; JSONL remains source of truth."""
     settings = get_settings()
@@ -512,6 +554,7 @@ def load_jsonl_to_duckdb() -> int:
     return loaded
 
 
+@_serialized_storage
 def rebuild_duckdb_from_jsonl() -> int:
     """Recreate DuckDB query tables from the durable JSONL log."""
     settings = get_settings()
@@ -569,10 +612,14 @@ def _event_occurred_at(event: dict[str, Any]) -> datetime | None:
         return None
 
 
+@_serialized_storage
 def cleanup_expired_events(retention_days: int | None = None) -> int:
     """Delete analytics events older than the configured retention window."""
     settings = get_settings()
-    if not settings.analytics_enabled:
+    if not (
+        Path(settings.analytics_events_jsonl_path).exists()
+        or Path(settings.analytics_duckdb_path).exists()
+    ):
         return 0
     days = retention_days if retention_days is not None else settings.analytics_retention_days
     cutoff = datetime.now(UTC) - timedelta(days=days)
@@ -971,6 +1018,7 @@ def get_checkout_metrics(
     }
 
 
+@_serialized_storage
 def anonymize_subject(
     *,
     session_ids: list[str] | None = None,
@@ -1006,6 +1054,8 @@ def anonymize_subject(
             SET session_id = ?,
                 user_id = NULL,
                 order_id = NULL,
+                event_id = 'erased-' || CAST(uuid() AS VARCHAR),
+                page_path = NULL,
                 properties_json = '{{}}',
                 anonymized = true
             WHERE {" OR ".join(conditions)}
@@ -1050,6 +1100,8 @@ def _anonymize_jsonl_source(
                 event["order_id"] = None
                 event["properties"] = {}
                 event["anonymized"] = True
+                event["event_id"] = f"erased-{uuid.uuid4()}"
+                event["page_path"] = None
                 count += 1
             next_lines.append(json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n")
     tmp_path = path.with_suffix(path.suffix + ".tmp")
@@ -1091,3 +1143,149 @@ def mark_validation_failure() -> None:
 def mark_rejected() -> None:
     """Record a rejected analytics event that was syntactically valid."""
     _increment_metric("rejected")
+
+
+def _linked_subject_event(
+    event: dict[str, Any], session_ids: set[str], user_ids: set[str], order_ids: set[str]
+) -> bool:
+    from urllib.parse import unquote
+
+    properties = event.get("properties") or {}
+    if not isinstance(properties, dict):
+        raise AnalyticsValidationError("stored analytics properties are not an object")
+    segments = set(unquote(str(event.get("page_path") or "")).split("/"))
+    return bool(
+        event.get("session_id") in session_ids
+        or event.get("user_id") in user_ids
+        or event.get("order_id") in order_ids
+        or properties.get("order_id") in order_ids
+        or event.get("event_id") in {f"purchase-{oid}" for oid in order_ids}
+        or segments.intersection(session_ids | user_ids | order_ids)
+    )
+
+
+def _subject_event_copies(
+    *, session_ids: list[str], user_ids: list[str], order_ids: list[str]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    settings = get_settings()
+    sessions, users, orders = set(session_ids), set(user_ids), set(order_ids)
+    path = Path(settings.analytics_events_jsonl_path)
+    source: list[dict[str, Any]] = []
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                event = json.loads(line)
+                if not isinstance(event, dict) or not event.get("event_id"):
+                    raise AnalyticsValidationError("invalid stored analytics event")
+                source.append(event)
+    matched = [e for e in source if _linked_subject_event(e, sessions, users, orders)]
+    derived: list[dict[str, Any]] = []
+    db_path = Path(settings.analytics_duckdb_path)
+    if db_path.exists():
+        import duckdb
+
+        with duckdb.connect(str(db_path), read_only=True) as conn:
+            tables = conn.execute(
+                "SELECT COUNT(*) FROM information_schema.tables "
+                "WHERE table_name = 'analytics_events'"
+            ).fetchone()
+            if tables and tables[0]:
+                rows = conn.execute(
+                    "SELECT event_id, session_id, user_id, order_id, page_path, properties_json "
+                    "FROM analytics_events"
+                ).fetchall()
+                for row in rows:
+                    event = dict(
+                        zip(("event_id", "session_id", "user_id", "order_id", "page_path"), row[:5])
+                    )
+                    event["properties"] = json.loads(row[5])
+                    if _linked_subject_event(event, sessions, users, orders):
+                        derived.append(event)
+    return source, matched, derived
+
+
+@_serialized_storage
+def subject_event_counts(
+    *, session_ids: list[str], user_ids: list[str], order_ids: list[str]
+) -> dict[str, int]:
+    """Read both stores without initializing/reloading analytics in a preview."""
+    _, source, derived = _subject_event_copies(
+        session_ids=session_ids, user_ids=user_ids, order_ids=order_ids
+    )
+    identities = {(e["event_id"], e.get("session_id")) for e in source + derived}
+    return {"logical": len(identities), "jsonl": len(source), "duckdb": len(derived)}
+
+
+@_serialized_storage
+def delete_subject_events(
+    *, session_ids: list[str], user_ids: list[str], order_ids: list[str]
+) -> dict[str, int]:
+    """Remove linked raw events, including identifiers embedded in IDs/paths.
+
+    JSONL/DuckDB are separate commits. Saved GDPR scope makes interrupted work
+    retryable; neither a file rewrite nor a DuckDB failure is reported as success.
+    """
+    source, matched, derived = _subject_event_copies(
+        session_ids=session_ids, user_ids=user_ids, order_ids=order_ids
+    )
+    identities = {(e["event_id"], e.get("session_id")) for e in matched + derived}
+    path = Path(get_settings().analytics_events_jsonl_path)
+    if matched:
+        tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            with tmp.open("w", encoding="utf-8") as handle:
+                for event in source:
+                    if (event["event_id"], event.get("session_id")) not in identities:
+                        handle.write(json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+    if derived:
+        with _duckdb_connect(get_settings().analytics_duckdb_path) as conn:
+            conn.execute("BEGIN TRANSACTION")
+            try:
+                conn.executemany(
+                    "DELETE FROM analytics_events WHERE event_id = ? AND session_id = ?",
+                    [(e["event_id"], e["session_id"]) for e in derived],
+                )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+    return {"logical": len(identities), "jsonl": len(matched), "duckdb": len(derived)}
+
+
+def ingest_events(
+    events: list[AnalyticsEventRequest],
+    *,
+    session_id: str | None,
+    user_id: str | None = None,
+    consent_verified: bool = False,
+) -> dict[str, int | bool]:
+    """Acquire Postgres session/order locks before the file lock, as erasure does."""
+    from app.constants import GDPR_ERASED_EMAIL
+    from app.database import SessionRevokedError, lock_session_for_write
+
+    if not get_settings().analytics_enabled or session_id is None:
+        return _ingest_events_locked(
+            events, session_id=session_id, user_id=user_id, consent_verified=consent_verified
+        )
+    with get_db() as conn:
+        try:
+            lock_session_for_write(conn, session_id, user_id)
+        except SessionRevokedError:
+            return {"accepted": 0, "duplicates": 0, "disabled": True}
+        order_ids = sorted(
+            {str(e.properties["order_id"]) for e in events if e.properties.get("order_id")}
+        )
+        orders = conn.execute(
+            "SELECT customer_email FROM orders WHERE id = ANY(%s) ORDER BY id FOR SHARE",
+            (order_ids,),
+        ).fetchall()
+        if any(o["customer_email"] == GDPR_ERASED_EMAIL for o in orders):
+            return {"accepted": 0, "duplicates": 0, "disabled": True}
+        return _ingest_events_locked(
+            events, session_id=session_id, user_id=user_id, consent_verified=consent_verified
+        )

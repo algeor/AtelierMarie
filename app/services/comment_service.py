@@ -2,7 +2,7 @@
 
 import uuid
 
-from app.database import get_db, require_row
+from app.database import get_db, lock_session_for_write, require_row
 from app.services.order_service import _fmt_ts
 from app.utils.sanitize import contains_blocked_word, is_url_only, sanitize_text, unsanitize_text
 
@@ -125,6 +125,7 @@ def create_comment(
     comment_id = str(uuid.uuid4())
 
     with get_db() as conn:
+        lock_session_for_write(conn, session_id, user_id)
         conn.execute(
             "INSERT INTO comments (id, product_id, session_id, user_id, display_name, body) "
             "VALUES (%s, %s, %s, %s, %s, %s)",

@@ -9,6 +9,9 @@ from typing import Literal
 # Canonical UTC database datetime format (no T separator, no timezone suffix)
 CANONICAL_DATETIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
+# Non-deliverable marker; outbox senders must refuse it explicitly.
+GDPR_ERASED_EMAIL = "[erased]"
+
 # Session expiry (in days, used to derive seconds in config)
 SESSION_MAX_AGE_DAYS = 30
 SESSION_ABSOLUTE_LIFETIME_DAYS = 180

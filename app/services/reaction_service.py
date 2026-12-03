@@ -1,6 +1,6 @@
 """Reaction service — business logic for product reactions (toggle, counts, rate limiting)."""
 
-from app.database import get_db, require_row
+from app.database import get_db, lock_session_for_write, require_row
 
 
 class ProductNotFoundError(Exception):
@@ -31,6 +31,7 @@ def toggle_reaction(session_id: str, product_id: str, reaction_type: str) -> boo
     _validate_product_active(product_id)
 
     with get_db() as conn:
+        lock_session_for_write(conn, session_id)
         # Check rate limit within same transaction
         row = conn.execute(
             "SELECT COUNT(*) as cnt FROM reaction_toggle_log "

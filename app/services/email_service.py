@@ -19,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 import structlog
 
 from app.config import Settings, get_settings
-from app.constants import STATUS_TO_EMAIL_EVENT
+from app.constants import GDPR_ERASED_EMAIL, STATUS_TO_EMAIL_EVENT
 from app.database import DbConnection, IntegrityError, get_db
 from app.email.providers import (
     EmailProvider,
@@ -448,9 +448,15 @@ def _process_outbox_row(
     """
     # Phase 1: fresh read, suppression check, claim acquisition.
     with get_db() as conn:
+        target = conn.execute(
+            "SELECT order_id FROM order_emails WHERE id = %s", (row_id,)
+        ).fetchone()
+        if target is None:
+            return
+        conn.execute("SELECT id FROM orders WHERE id = %s FOR UPDATE", (target["order_id"],))
         row = conn.execute(
             "SELECT id, order_id, event, recipient, status, attempts "
-            "FROM order_emails WHERE id = %s",
+            "FROM order_emails WHERE id = %s FOR UPDATE",
             (row_id,),
         ).fetchone()
         if row is None or row["status"] not in ("queued", "failed"):
@@ -476,6 +482,10 @@ def _process_outbox_row(
         if order is None:
             _update_row(conn, row_id, "failed_permanent", reason="order not found")
             log.error("email_order_missing")
+            return
+
+        if recipient == GDPR_ERASED_EMAIL or order["customer_email"] == GDPR_ERASED_EMAIL:
+            _update_row(conn, row_id, "skipped_suppressed", reason="data subject erased")
             return
 
         if not recipient:

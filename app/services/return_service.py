@@ -388,7 +388,7 @@ def create_return_case(
     if courier_claim_amount_cents is not None and courier_claim_amount_cents < 0:
         raise InvalidReturnValueError("courier_claim_amount_cents", str(courier_claim_amount_cents))
 
-    order = conn.execute("SELECT id FROM orders WHERE id = %s", (order_id,)).fetchone()
+    order = conn.execute("SELECT id FROM orders WHERE id = %s FOR UPDATE", (order_id,)).fetchone()
     if order is None:
         raise InvalidReturnValueError("order_id", order_id)
 
