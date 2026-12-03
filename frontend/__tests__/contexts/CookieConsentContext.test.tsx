@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CookieConsentProvider } from "@/contexts/CookieConsentContext";
+import { CONSENT_COOKIE_NAME, CONSENT_VERSION } from "@/lib/analytics";
 import { renderWithIntl } from "../test-utils";
 
 vi.mock("@/i18n/navigation", () => ({
@@ -35,10 +36,23 @@ describe("CookieConsentProvider", () => {
     await waitFor(() =>
       expect(screen.queryByRole("region", { name: "Cookie preferences" })).not.toBeInTheDocument()
     );
-    expect(document.cookie).toContain("atelier_cookie_consent");
+    const consentCookie = document.cookie
+      .split("; ")
+      .find((cookie) => cookie.startsWith(`${CONSENT_COOKIE_NAME}=`));
+    expect(consentCookie).toBeDefined();
+    const preference = JSON.parse(decodeURIComponent(consentCookie!.split("=")[1]!));
+    expect(preference).toMatchObject({
+      analytics: false,
+      version: CONSENT_VERSION,
+      locale: "en",
+    });
     expect(fetch).toHaveBeenCalledWith(
       expect.stringContaining("/v1/analytics/consent"),
-      expect.objectContaining({ method: "POST", credentials: "include" })
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+        body: JSON.stringify({ analytics: false, consent_version: CONSENT_VERSION, locale: "en" }),
+      })
     );
   });
 });
