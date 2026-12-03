@@ -102,7 +102,7 @@ async def order_client(app, order_session_id) -> AsyncClient:
     """Client with session cookie and cart items."""
     settings = get_settings()
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as c:
+    async with AsyncClient(transport=transport, base_url="https://test") as c:
         c.cookies.set(settings.session_cookie_name, order_session_id)
         yield c
 
@@ -110,17 +110,13 @@ async def order_client(app, order_session_id) -> AsyncClient:
 @pytest.fixture()
 async def admin_order_client(app, order_session_id) -> AsyncClient:
     """Client with admin auth header and session cookie."""
-    import os
-
     from tests.realapp.conftest import ADMIN_API_KEY
 
-    os.environ["ADMIN_API_KEY"] = ADMIN_API_KEY
-    get_settings.cache_clear()
     settings = get_settings()
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as c:
+    async with AsyncClient(transport=transport, base_url="https://test") as c:
         c.cookies.set(settings.session_cookie_name, order_session_id)
-        c.headers["Authorization"] = f"Bearer {settings.admin_api_key}"
+        c.headers["Authorization"] = f"Bearer {ADMIN_API_KEY}"
         yield c
 
 
@@ -380,8 +376,8 @@ class TestCreateOrder:
             patch(
                 "app.routes.orders.get_settings",
                 return_value=Settings(
-                    stripe_secret_key="sk_test_route_card",
-                    stripe_webhook_secret="whsec_route_card",
+                    stripe_secret_key="sk_test_route_card",  # pragma: allowlist secret
+                    stripe_webhook_secret="whsec_route_card",  # pragma: allowlist secret
                     stripe_success_url="https://shop.example/success/{order_id}",
                     stripe_cancel_url="https://shop.example/cancel/{order_id}",
                 ),
@@ -459,8 +455,8 @@ class TestCreateOrder:
         with patch(
             "app.routes.orders.get_settings",
             return_value=Settings(
-                stripe_secret_key="sk_test_short_stock",
-                stripe_webhook_secret="whsec_short_stock",
+                stripe_secret_key="sk_test_short_stock",  # pragma: allowlist secret
+                stripe_webhook_secret="whsec_short_stock",  # pragma: allowlist secret
                 stripe_success_url="https://shop.example/success/{order_id}",
                 stripe_cancel_url="https://shop.example/cancel/{order_id}",
             ),
@@ -481,7 +477,8 @@ class TestCreateOrder:
         assert body["fulfillment_status"] == "awaiting_production"
         with get_db() as conn:
             item = conn.execute(
-                "SELECT allocated_quantity, backordered_quantity FROM order_items WHERE order_id = %s",
+                "SELECT allocated_quantity, backordered_quantity "
+                "FROM order_items WHERE order_id = %s",
                 (body["id"],),
             ).fetchone()
         assert item["allocated_quantity"] == 5
@@ -1716,7 +1713,7 @@ class TestCsrfProtection:
         with patch(
             "app.routes.orders.get_settings",
             return_value=Settings(
-                stripe_secret_key="sk_test_retry",
+                stripe_secret_key="sk_test_retry",  # pragma: allowlist secret
                 stripe_success_url="https://shop.example/success",
                 stripe_cancel_url="https://shop.example/cancel",
             ),
@@ -1758,8 +1755,8 @@ class TestCsrfProtection:
         with patch(
             "app.routes.orders.get_settings",
             return_value=Settings(
-                stripe_secret_key="sk_test_retry",
-                stripe_webhook_secret="whsec_retry",
+                stripe_secret_key="sk_test_retry",  # pragma: allowlist secret
+                stripe_webhook_secret="whsec_retry",  # pragma: allowlist secret
                 stripe_success_url="https://shop.example/success",
                 stripe_cancel_url="https://shop.example/cancel",
             ),
@@ -1944,7 +1941,7 @@ class TestAdminStripeRefunds:
         monkeypatch.setitem(sys.modules, "stripe", fake_stripe)
         monkeypatch.setattr(
             "app.routes.admin.get_settings",
-            lambda: Settings(stripe_secret_key="sk_test_refund"),
+            lambda: Settings(stripe_secret_key="sk_test_refund"),  # pragma: allowlist secret
         )
 
         resp = await admin_order_client.post(

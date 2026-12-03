@@ -68,7 +68,7 @@ async def test_expired_session_orphans_cart(client: AsyncClient):
     # Create session and add items
     resp = await client.post("/v1/cart", json={"product_id": "lavender-dream", "quantity": 2})
     assert resp.status_code == 201
-    old_session = resp.cookies.get(settings.session_cookie_name)
+    old_session = client.cookies.get(settings.session_cookie_name)
 
     # Expire the session directly in DB
     with get_db() as conn:
@@ -114,7 +114,7 @@ async def test_session_rotation_preserves_cart(client: AsyncClient):
 
     # Get current session ID
     resp = await client.get("/v1/cart")
-    old_session = resp.cookies.get(settings.session_cookie_name)
+    old_session = client.cookies.get(settings.session_cookie_name)
 
     # Rotate session (need a user in DB for the FK)
     with get_db() as conn:
@@ -125,6 +125,7 @@ async def test_session_rotation_preserves_cart(client: AsyncClient):
         new_session = rotate_session(conn, old_session, "user-xyz")
 
     # Use new session and verify cart
+    client.cookies.clear()
     client.cookies.set(settings.session_cookie_name, new_session)
     resp = await client.get("/v1/cart")
     assert resp.status_code == 200

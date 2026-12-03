@@ -77,7 +77,7 @@ def monkeypatch_module():
 @pytest.fixture()
 async def client(app) -> AsyncGenerator[AsyncClient, None]:
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as c:
+    async with AsyncClient(transport=transport, base_url="https://test") as c:
         yield c
 
 
