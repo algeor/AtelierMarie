@@ -477,12 +477,22 @@ class TestCallbackRoute:
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("_configure_oauth")
-    async def test_callback_happy_path(self, auth_client: AsyncClient, session_id, db_path):
+    @pytest.mark.parametrize(
+        "return_to",
+        [
+            "/products",
+            "/bg/products?category=candles&sort=price_asc#collection",
+            "/en/account#saved-products",
+        ],
+    )
+    async def test_callback_happy_path(
+        self, auth_client: AsyncClient, session_id, db_path, return_to: str
+    ):
         """GET /v1/auth/callback with valid state completes the OAuth flow."""
         settings = get_settings()
 
         # Build a valid state token for this session
-        url = auth_service.build_google_auth_url(session_id, return_to="/products")
+        url = auth_service.build_google_auth_url(session_id, return_to=return_to)
         from urllib.parse import parse_qs, urlparse
 
         state_token = parse_qs(urlparse(url).query)["state"][0]
@@ -515,8 +525,10 @@ class TestCallbackRoute:
 
         assert response.status_code == 302
         location = response.headers["location"]
-        assert "success=true" in location
-        assert "redirect_to=/products" in location
+        callback_url = urlparse(location)
+        callback_params = parse_qs(callback_url.query)
+        assert callback_params == {"success": ["true"], "redirect_to": [return_to]}
+        assert callback_url.fragment == ""
 
         # JWT cookie should be set
         jwt_cookie_values = _set_cookie_values(response, settings.jwt_cookie_name)

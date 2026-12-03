@@ -148,7 +148,7 @@ describe("ProductForm image crop editor", () => {
     cropState.size = 2 * 1024 * 1024;
     renderForm();
 
-    const input = screen.getByLabelText("Product images") as HTMLInputElement;
+    const input = screen.getByLabelText("Product images", { selector: "input" }) as HTMLInputElement;
     fireEvent.change(input, { target: { files: [sizedImage(2 * 1024 * 1024)] } });
 
     // Editor appears; image is not committed until confirmed.
@@ -163,7 +163,7 @@ describe("ProductForm image crop editor", () => {
   it("discards the file when the editor is cancelled", async () => {
     renderForm();
 
-    const input = screen.getByLabelText("Product images") as HTMLInputElement;
+    const input = screen.getByLabelText("Product images", { selector: "input" }) as HTMLInputElement;
     fireEvent.change(input, { target: { files: [sizedImage(2 * 1024 * 1024)] } });
 
     const dialog = await screen.findByRole("dialog", { name: "Adjust image" });
@@ -176,7 +176,7 @@ describe("ProductForm image crop editor", () => {
   it("blocks originals over 25MB before the editor opens", () => {
     renderForm();
 
-    const input = screen.getByLabelText("Product images") as HTMLInputElement;
+    const input = screen.getByLabelText("Product images", { selector: "input" }) as HTMLInputElement;
     fireEvent.change(input, { target: { files: [sizedImage(26 * 1024 * 1024)] } });
 
     expect(screen.getByText("Image must be 25 MB or smaller")).toBeInTheDocument();
@@ -186,7 +186,7 @@ describe("ProductForm image crop editor", () => {
   it("warns before adding a framed image between 15 and 25MB", async () => {
     renderForm();
 
-    const input = screen.getByLabelText("Product images") as HTMLInputElement;
+    const input = screen.getByLabelText("Product images", { selector: "input" }) as HTMLInputElement;
     await selectAndFrame(input, sizedImage(2 * 1024 * 1024), 16 * 1024 * 1024);
 
     const dialog = await screen.findByRole("dialog", { name: "Large image" });
@@ -206,7 +206,7 @@ describe("ProductForm image crop editor", () => {
   it("blocks a framed image over 25MB", async () => {
     renderForm();
 
-    const input = screen.getByLabelText("Product images") as HTMLInputElement;
+    const input = screen.getByLabelText("Product images", { selector: "input" }) as HTMLInputElement;
     await selectAndFrame(input, sizedImage(2 * 1024 * 1024), 26 * 1024 * 1024);
 
     await waitFor(() =>
@@ -219,7 +219,7 @@ describe("ProductForm image crop editor", () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     renderForm(onSubmit);
 
-    const input = screen.getByLabelText("Product images") as HTMLInputElement;
+    const input = screen.getByLabelText("Product images", { selector: "input" }) as HTMLInputElement;
     await selectAndFrame(input, sizedImage(2 * 1024 * 1024), 2 * 1024 * 1024);
     await waitFor(() => expect(screen.getByText("1 file(s) selected")).toBeInTheDocument());
 
@@ -293,5 +293,57 @@ describe("ProductForm image crop editor", () => {
       "href",
       expect.stringContaining("/admin/inventory/movements")
     );
+  });
+});
+
+describe("ProductForm error summary", () => {
+  it("focuses ordered errors and links to custom controls without losing corrections", async () => {
+    const onSubmit = vi.fn();
+    const { container } = renderWithIntl(<ProductForm onSubmit={onSubmit} submitLabel="Create Product" />);
+    await screen.findByRole("option", { name: "Candles" });
+    fireEvent.submit(container.querySelector("form")!);
+    const summary = screen.getByRole("heading", { name: "Please correct the following errors" }).parentElement!;
+    expect(summary).toHaveFocus();
+    const links = within(summary).getAllByRole("link");
+    expect(links[0]).toHaveAttribute("href", "#id");
+    expect(links[1]).toHaveAttribute("href", "#name_en");
+    fireEvent.click(within(summary).getByRole("link", { name: /Product type:/ }));
+    expect(screen.getByLabelText("Product type")).toHaveFocus();
+    fireEvent.change(screen.getByLabelText("Product type"), { target: { value: "candles" } });
+    expect(screen.getByLabelText("Product type")).toHaveFocus();
+    expect(within(summary).queryByRole("link", { name: /Product type:/ })).not.toBeInTheDocument();
+    fireEvent.click(within(summary).getByRole("link", { name: /Product images:/ }));
+    expect(document.getElementById("product-images-group")).toHaveFocus();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("submits visible price and weight before blur and preserves fields on save failure", async () => {
+    const onSubmit = vi.fn().mockRejectedValue(new Error("offline"));
+    const { container } = renderWithIntl(<ProductForm product={product} onSubmit={onSubmit} submitLabel="Save Changes" />);
+    await screen.findByRole("option", { name: "Candles" });
+    fireEvent.change(screen.getByLabelText("Price (EUR)"), { target: { value: "45.25" } });
+    fireEvent.change(screen.getByLabelText("Weight (grams)"), { target: { value: "456" } });
+    fireEvent.submit(container.querySelector("form")!);
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ price_cents: 4525, weight_grams: 456 })));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to save product");
+    expect(screen.getByLabelText("Price (EUR)")).toHaveValue(45.25);
+    expect(screen.getByLabelText("Weight (grams)")).toHaveValue(456);
+  });
+
+  it("blocks fractional numeric values and revalidates discount windows", async () => {
+    const onSubmit = vi.fn();
+    const { container } = renderWithIntl(<ProductForm product={product} onSubmit={onSubmit} submitLabel="Save Changes" />);
+    await screen.findByRole("option", { name: "Candles" });
+    fireEvent.change(screen.getByLabelText("Weight (grams)"), { target: { value: "2.9" } });
+    fireEvent.submit(container.querySelector("form")!);
+    expect(screen.getByLabelText("Weight (grams)")).toHaveAttribute("aria-invalid", "true");
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Weight (grams)"), { target: { value: "300" } });
+    fireEvent.change(screen.getByLabelText("Discount %"), { target: { value: "10" } });
+    fireEvent.change(screen.getByLabelText("Starts at"), { target: { value: "2026-12-04T12:00" } });
+    fireEvent.change(screen.getByLabelText("Ends at"), { target: { value: "2026-12-03T12:00" } });
+    expect(screen.getByLabelText("Starts at")).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(screen.getByLabelText("Ends at"), { target: { value: "2026-12-05T12:00" } });
+    expect(screen.getByLabelText("Starts at")).not.toHaveAttribute("aria-invalid");
   });
 });

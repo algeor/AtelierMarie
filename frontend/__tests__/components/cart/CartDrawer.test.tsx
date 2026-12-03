@@ -4,8 +4,8 @@ import { vi, describe, it, expect, beforeEach } from "vitest";
 import { renderWithIntl } from "../../test-utils";
 
 vi.mock("@/i18n/navigation", () => ({
-  Link: ({ children, href }: { children: React.ReactNode; href: string }) => (
-    <a href={href}>{children}</a>
+  Link: ({ children, ...props }: React.ComponentProps<"a">) => (
+    <a {...props}>{children}</a>
   ),
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   usePathname: () => "/",
@@ -125,7 +125,7 @@ describe("CartDrawer", () => {
     renderWithIntl(<CartDrawer />);
     expect(screen.getByText("Unavailable items")).toBeInTheDocument();
     expect(screen.getByText("Old Candle")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Old Candle from cart" }));
     expect(removeItem).toHaveBeenCalledWith("old-candle");
   });
 
@@ -156,7 +156,49 @@ describe("CartDrawer", () => {
       item_count: 5,
     });
     renderWithIntl(<CartDrawer />);
-    expect(screen.getByRole("button", { name: "Increase quantity" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Increase quantity of Limited Candle" })).toBeEnabled();
     expect(screen.queryByText("Only 5 available")).not.toBeInTheDocument();
+  });
+
+  it("wraps keyboard focus and restores the opener when closed", () => {
+    const { rerender } = renderWithIntl(
+      <>
+        <button>Open cart</button>
+        <CartDrawer />
+      </>,
+    );
+    const opener = screen.getByRole("button", { name: "Open cart" });
+    opener.focus();
+    mockUseCart.mockReturnValue({ ...baseCartState, isDrawerOpen: true });
+    rerender(
+      <>
+        <button>Open cart</button>
+        <CartDrawer />
+      </>,
+    );
+
+    const close = screen.getByRole("button", { name: "Close cart" });
+    const lastAction = screen.getByRole("link", { name: "Continue Shopping" });
+    lastAction.focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(lastAction).toHaveFocus();
+
+    mockUseCart.mockReturnValue({ ...baseCartState, isDrawerOpen: false });
+    rerender(
+      <>
+        <button>Open cart</button>
+        <CartDrawer />
+      </>,
+    );
+    expect(opener).toHaveFocus();
+  });
+
+  it("closes the empty cart when continuing shopping", () => {
+    mockUseCart.mockReturnValue({ ...baseCartState, isDrawerOpen: true });
+    renderWithIntl(<CartDrawer />);
+    fireEvent.click(screen.getByRole("link", { name: "Continue Shopping" }));
+    expect(baseCartState.closeDrawer).toHaveBeenCalledOnce();
   });
 });

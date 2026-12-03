@@ -1,19 +1,12 @@
-"""Order service checkout tests for shipping price + provenance (shipping-pricing).
-
-Covers tasks 3.4–3.7:
-- 3.4 valid shipping_cents persisted, in total_cents, provenance persisted
-- 3.5 free-shipping enforcement forces 0 and normalizes provenance
-- 3.6 range validation → InvalidShippingPriceError
-- 3.7 legacy order rows default to shipping_cents=0, live, non-fallback
-"""
+"""Server-enforced fixed shipping, provenance, thresholds and legacy order retrieval."""
 
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.constants import INTERNAL_DELIVERY_CENTS, SHIPPING_CENTS_MAX
-from app.models.delivery import DeliveryInfo, DeliveryInternal, DeliveryOffice
+from app.constants import SHIPPING_CENTS_MAX, SOFIA_SHIPPING_CENTS
+from app.models.delivery import DeliveryDoor, DeliveryInfo, DeliveryInternal, DeliveryOffice
 from app.services.order_service import (
     InvalidShippingPriceError,
     checkout,
@@ -133,20 +126,20 @@ class TestValidShipping:
             shipping_quoted_at="2026-07-28 10:00:00",
         )
         assert order["items_total_cents"] == 1800
-        assert order["shipping_cents"] == 650
-        assert order["total_cents"] == 2450
-        assert order["shipping_price_source"] == "live"
+        assert order["shipping_cents"] == 400
+        assert order["total_cents"] == 2200
+        assert order["shipping_price_source"] == "fixed"
         assert order["shipping_is_fallback"] is False
 
         # Provenance persisted to DB, survives a re-fetch.
         fetched = get_order(conn, order["id"], session_id)
-        assert fetched["shipping_cents"] == 650
-        assert fetched["total_cents"] == 2450
-        assert fetched["shipping_price_source"] == "live"
+        assert fetched["shipping_cents"] == 400
+        assert fetched["total_cents"] == 2200
+        assert fetched["shipping_price_source"] == "fixed"
         assert fetched["shipping_is_fallback"] is False
-        assert fetched["shipping_quoted_at"] == "2026-07-28 10:00:00"
+        assert fetched["shipping_quoted_at"] is None
 
-    def test_fallback_provenance_persisted(self, conn, session_id, delivery):
+    def test_submitted_fallback_provenance_is_overridden(self, conn, session_id, delivery):
         _cart_below_threshold(conn, session_id)
         order = checkout(
             conn=conn,
@@ -159,8 +152,8 @@ class TestValidShipping:
             shipping_quoted_at="2026-07-28 10:00:00",
         )
         fetched = get_order(conn, order["id"], session_id)
-        assert fetched["shipping_price_source"] == "flat"
-        assert fetched["shipping_is_fallback"] is True
+        assert fetched["shipping_price_source"] == "fixed"
+        assert fetched["shipping_is_fallback"] is False
 
 
 class TestFreeShippingEnforcement:
@@ -179,7 +172,7 @@ class TestFreeShippingEnforcement:
         )
         assert order["shipping_cents"] == 0
         assert order["total_cents"] == 6000
-        assert order["shipping_price_source"] == "live"
+        assert order["shipping_price_source"] == "fixed"
         assert order["shipping_is_fallback"] is False
         assert order["shipping_quoted_at"] is None
 
@@ -206,9 +199,9 @@ class TestInternalDelivery:
             shipping_cents=0,
         )
 
-        assert order["shipping_cents"] == INTERNAL_DELIVERY_CENTS
-        assert order["total_cents"] == 1800 + INTERNAL_DELIVERY_CENTS
-        assert order["shipping_price_source"] == "live"
+        assert order["shipping_cents"] == SOFIA_SHIPPING_CENTS
+        assert order["total_cents"] == 1800 + SOFIA_SHIPPING_CENTS
+        assert order["shipping_price_source"] == "fixed"
         assert order["shipping_is_fallback"] is False
         assert order["delivery_method"] == "internal"
         assert order["delivery_courier"] is None
@@ -232,12 +225,12 @@ class TestInternalDelivery:
             session_id=session_id,
             customer_email="t@example.com",
             delivery=delivery,
-            shipping_cents=INTERNAL_DELIVERY_CENTS,
+            shipping_cents=SOFIA_SHIPPING_CENTS,
         )
 
         assert order["shipping_cents"] == 0
         assert order["total_cents"] == 6000
-        assert order["shipping_price_source"] == "live"
+        assert order["shipping_price_source"] == "fixed"
         assert order["shipping_is_fallback"] is False
 
 
@@ -273,7 +266,7 @@ class TestRangeValidation:
             delivery=delivery,
             shipping_cents=SHIPPING_CENTS_MAX,
         )
-        assert order["shipping_cents"] == SHIPPING_CENTS_MAX
+        assert order["shipping_cents"] == 400
 
 
 class TestLegacyOrderRetrieval:
@@ -294,3 +287,93 @@ class TestLegacyOrderRetrieval:
         assert order["total_cents"] == 2500
         assert order["shipping_price_source"] == "live"
         assert order["shipping_is_fallback"] is False
+
+
+@pytest.mark.parametrize(
+    "method, courier, city, expected",
+    [
+        ("door", "speedy", " Sofia ", 400),
+        ("door", "econt", "СОФИЯ", 400),
+        ("door", "speedy", "Пловдив", 600),
+        ("door", "econt", "Банкя", 600),
+        ("internal", None, "Sofia", 400),
+        ("internal", None, "Бургас", 600),
+    ],
+)
+@pytest.mark.parametrize("supplied_fee", [0, 590, 650])
+def test_server_enforces_destination_fee(
+    conn, session_id, method, courier, city, expected, supplied_fee
+):
+    _cart_below_threshold(conn, session_id)
+    details = dict(city=city, postal_code="1000", street="Street 1", phone="+359888123456")
+    if method == "internal":
+        _disable_courier_delivery(conn)
+        delivery = DeliveryInfo(method="internal", internal=DeliveryInternal(**details))
+    else:
+        delivery = DeliveryInfo(method="door", door=DeliveryDoor(courier=courier, **details))
+    order = checkout(
+        conn=conn,
+        session_id=session_id,
+        customer_email="t@example.com",
+        delivery=delivery,
+        shipping_cents=supplied_fee,
+    )
+    assert order["shipping_cents"] == expected
+    assert order["total_cents"] == 1800 + expected
+    assert order["accounting_snapshot"]["shipping_cents"] == expected
+
+
+@pytest.mark.parametrize(
+    "courier, office_id, office_type, expected",
+    [
+        ("econt", "econt-34024", "apt", 600),
+        ("econt", "econt-1029", "office", 400),
+        ("speedy", "2", "office", 400),
+    ],
+)
+def test_office_city_is_authoritative(conn, session_id, courier, office_id, office_type, expected):
+    from app.services import delivery_service
+
+    _cart_below_threshold(conn, session_id)
+    canonical = delivery_service.get_office(courier, office_id, locale="bg")
+    delivery = DeliveryInfo(
+        method="office",
+        office=DeliveryOffice(
+            courier=courier,
+            office_id=office_id,
+            office_type=office_type,
+            office_name="Forged",
+            city="Sofia" if expected == 600 else "Burgas",
+            phone="+359888123456",
+        ),
+    )
+    order = checkout(
+        conn=conn, session_id=session_id, customer_email="t@example.com", delivery=delivery
+    )
+    persisted = get_order(conn, order["id"], session_id)
+    assert persisted["shipping_cents"] == expected
+    assert persisted["delivery_details"]["city"] == canonical["city"]
+
+
+@pytest.mark.parametrize(
+    "price, discount, expected",
+    [(4999, None, 400), (5000, None, 0), (5001, None, 0), (6000, 20, 400)],
+)
+def test_threshold_uses_actual_discounted_subtotal(
+    conn, session_id, delivery, price, discount, expected
+):
+    _cart_below_threshold(conn, session_id)
+    conn.execute(
+        "UPDATE products SET price_cents = %s, discount_percent = %s WHERE id = 'cheap'",
+        (price, discount),
+    )
+    conn.commit()
+    order = checkout(
+        conn=conn,
+        session_id=session_id,
+        customer_email="t@example.com",
+        delivery=delivery,
+        shipping_cents=0,
+    )
+    assert order["shipping_cents"] == expected
+    assert order["total_cents"] == order["items_total_cents"] + expected

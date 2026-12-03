@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { screen } from "@testing-library/react";
 import { renderWithIntl } from "../test-utils";
 import { PriceDisplay } from "@/components/products/PriceDisplay";
+import { NextIntlClientProvider } from "next-intl";
+import bgMessages from "@/messages/bg.json";
 import type { ProductResponse } from "@/lib/types";
 
 function product(overrides: Partial<ProductResponse> = {}): ProductResponse {
@@ -40,6 +42,21 @@ function product(overrides: Partial<ProductResponse> = {}): ProductResponse {
 }
 
 describe("PriceDisplay", () => {
+  it.each([
+    ["en", "Sale price: €26.00", "Original price: €32.50"],
+    ["bg", "Промоционална цена: €26.00", "Първоначална цена: €32.50"],
+  ] as const)("keeps price meaning, amount and currency together in readable text in %s", (locale, saleText, originalText) => {
+    const price = <PriceDisplay product={product({
+      price_cents: 3250, effective_price_cents: 2600, discount_percent: 20, discount_active: true,
+    })} />;
+    const { container } = renderWithIntl(locale === "bg"
+      ? <NextIntlClientProvider locale="bg" messages={bgMessages}>{price}</NextIntlClientProvider>
+      : price);
+    expect(screen.getByText("€26.00")).toHaveTextContent(saleText);
+    expect(screen.getByText("€32.50")).toHaveTextContent(originalText);
+    expect(container.querySelector("[aria-label], [aria-hidden='true']")).toBeNull();
+  });
+
   it("shows sale price, struck-through original, and −X% badge when active", () => {
     renderWithIntl(
       <PriceDisplay

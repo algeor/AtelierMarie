@@ -40,6 +40,7 @@ from app.services.payment_service import (
     InvalidRetryStateError,
     InvalidRetryTokenError,
     PaymentAlreadyPaidError,
+    PaymentInProgressError,
     StripeSessionError,
     create_checkout_session_async,
     create_retry_checkout_session_async,
@@ -254,7 +255,12 @@ async def create_order(
                             "window_seconds": exc.window_seconds,
                         },
                     )
-                except StripeSessionError as exc:
+                except (
+                    StripeSessionError,
+                    PaymentInProgressError,
+                    PaymentAlreadyPaidError,
+                    InvalidRetryStateError,
+                ) as exc:
                     # Order was created; return it without a checkout URL so retry flow works.
                     import structlog
 
@@ -347,8 +353,8 @@ async def create_order(
 
 @router.post(
     "/{order_id}/stripe-session",
-    summary="Create a new Stripe Checkout Session (retry payment)",
-    description="Create a fresh Stripe session for a card order whose previous session expired. "
+    summary="Continue a Stripe Checkout Session (retry payment)",
+    description="Create or recover a payment session during an active card reservation. "
     "Requires session ownership. Returns {stripe_checkout_url}.",
 )
 async def create_stripe_retry_session(
@@ -356,7 +362,7 @@ async def create_stripe_retry_session(
     request: Request,
     session_id: Annotated[str, Depends(require_session)],
 ) -> JSONResponse:
-    """Retry payment: create a new Stripe Checkout Session for an existing card order."""
+    """Retry payment without creating duplicate sessions for an order."""
     content_type = request.headers.get("content-type", "").lower()
     if "application/json" not in content_type:
         return error_response(422, "INVALID_CONTENT_TYPE", "Content-Type must be application/json")
@@ -393,22 +399,22 @@ async def create_stripe_retry_session(
         conn.commit()
 
         try:
-            order, existing_url = prepare_retry_session(conn, order_id, payment_return_token)
-            if existing_url:
-                url = existing_url
-            else:
+            order, _ = prepare_retry_session(conn, order_id, payment_return_token)
+            if not order["stripe_checkout_session_id"]:
                 consume_stripe_session_rate_limit(conn, order_id=order_id, session_id=session_id)
-                url = await create_retry_checkout_session_async(
-                    conn=conn,
-                    order=order,
-                    success_url=settings.stripe_success_url,
-                    cancel_url=settings.stripe_cancel_url,
-                    stripe_secret_key=settings.stripe_secret_key,
-                )
+            url = await create_retry_checkout_session_async(
+                conn=conn,
+                order=order,
+                success_url=settings.stripe_success_url,
+                cancel_url=settings.stripe_cancel_url,
+                stripe_secret_key=settings.stripe_secret_key,
+            )
         except OrderNotFoundError:
             return error_response(404, "NOT_FOUND", "Order not found")
         except PaymentAlreadyPaidError:
             return error_response(409, "ALREADY_PAID", "Order is already paid")
+        except PaymentInProgressError:
+            return error_response(409, "PAYMENT_IN_PROGRESS", "Payment is already being prepared")
         except InvalidRetryTokenError:
             return error_response(404, "NOT_FOUND", "Order not found")
         except InvalidRetryStateError as e:

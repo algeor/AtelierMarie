@@ -415,6 +415,7 @@ function OrderQueue({
   selectedShipments?: string[];
   onToggleShipment?: (shipment: string) => void;
 }) {
+  const t = useTranslations("admin.speedy");
   return (
     <div className="rounded-brand border border-champagne-beige bg-cream p-5">
       <h2 className="text-sm font-semibold uppercase text-soft-brown">{title}</h2>
@@ -426,11 +427,11 @@ function OrderQueue({
             <thead>
               <tr className="border-b border-champagne-beige text-xs uppercase text-soft-brown">
                 {selectable && <th className="w-10 py-2" />}
-                <th className="py-2">Order</th>
-                <th className="py-2">Customer</th>
-                <th className="py-2">Shipment</th>
-                <th className="py-2">Status</th>
-                <th className="py-2 text-right">Actions</th>
+                <th className="py-2">{t("columns.order")}</th>
+                <th className="py-2">{t("columns.customer")}</th>
+                <th className="py-2">{t("columns.shipment")}</th>
+                <th className="py-2">{t("columns.status")}</th>
+                <th className="py-2 text-right">{t("columns.actions")}</th>
               </tr>
             </thead>
             <tbody>
@@ -441,6 +442,7 @@ function OrderQueue({
                       {order.tracking_number && (
                         <input
                           type="checkbox"
+                          aria-label={t("selectShipment", { shipment: order.tracking_number, order: order.order_number ?? order.order_id })}
                           checked={selectedShipments.includes(order.tracking_number)}
                           onChange={() => onToggleShipment?.(order.tracking_number!)}
                           className="h-4 w-4 rounded border-champagne-beige text-charcoal"

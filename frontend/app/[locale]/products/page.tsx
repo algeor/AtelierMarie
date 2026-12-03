@@ -175,6 +175,7 @@ export default async function ProductsPage({
         page={page}
         limit={limit}
         filters={normalized.query}
+        returnTo={normalized.path}
       />
     </main>
   );

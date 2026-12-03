@@ -1,8 +1,12 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import FaqPage from "@/app/[locale]/faq/page";
 import { getFaq } from "@/lib/api";
+
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
+}));
 
 vi.mock("@/i18n/navigation", () => ({
   Link: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) => (
@@ -48,6 +52,7 @@ describe("FAQ page", () => {
     render(ui);
 
     expect(mockedGetFaq).toHaveBeenCalledWith("en");
+    fireEvent.click(screen.getByRole("button", { name: "Do you accept returns?" }));
     expect(screen.getByText(/Uncollected or refused courier parcels are reviewed/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Terms & Conditions returns section" })).toHaveAttribute(
       "href",
@@ -78,6 +83,7 @@ describe("FAQ page", () => {
     render(ui);
 
     expect(mockedGetFaq).toHaveBeenCalledWith("bg");
+    fireEvent.click(screen.getByRole("button", { name: "Приемате ли връщания?" }));
     expect(screen.getByText(/Непотърсените или отказани куриерски пратки/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "раздела за връщания в Общите условия" })).toHaveAttribute(
       "href",

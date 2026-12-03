@@ -960,3 +960,8 @@
     transition: none !important;
   }
 }
+
+/* Keep taxonomy scrolling inside its table, with usable mobile actions. */
+@media (max-width: 1023px) {
+  .taxonomy-manager button { min-height: 44px; min-width: 44px; }
+}

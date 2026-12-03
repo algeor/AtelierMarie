@@ -1,6 +1,7 @@
 import React from "react";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 import { renderWithIntl } from "../../test-utils";
 import type {
   CogsLedgerListResponse,
@@ -23,7 +24,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/i18n/navigation", () => ({
-  Link: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a>,
+  Link: ({ children, href, ...props }: React.ComponentProps<"a">) => <a href={href} {...props}>{children}</a>,
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -57,6 +58,7 @@ vi.mock("@/lib/api", () => ({
 
 import {
   activateRecipe,
+  createMaterial,
   createMaterialAdjustment,
   createMaterialReceipt,
   createProductionBatch,
@@ -78,6 +80,16 @@ import {
   updateInventoryValuationSettings,
 } from "@/lib/api";
 import { InventoryWorkspace } from "@/components/admin/inventory/InventoryWorkspace";
+import InventoryCogsPage from "@/app/[locale]/admin/inventory/valuation/cogs/page";
+import InventoryLayersPage from "@/app/[locale]/admin/inventory/valuation/layers/page";
+import InventoryExceptionsPage from "@/app/[locale]/admin/inventory/valuation/exceptions/page";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
 
 const materialList: MaterialListResponse = {
   materials: [
@@ -360,7 +372,7 @@ function mockInventoryApi() {
 
 describe("Admin inventory workspace", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     navigationMock.searchParams = new URLSearchParams();
     mockInventoryApi();
   });
@@ -371,7 +383,7 @@ describe("Admin inventory workspace", () => {
     const purchaseUnit = (await screen.findByLabelText("Purchase unit")) as HTMLSelectElement;
     const purchaseUnitField = purchaseUnit.closest("div");
     expect(purchaseUnitField).not.toBeNull();
-    fireEvent.click(within(purchaseUnitField as HTMLElement).getByRole("button", { name: "More information" }));
+    fireEvent.click(within(purchaseUnitField as HTMLElement).getByRole("button", { name: "More information about Purchase unit" }));
     expect(screen.getByText("Optional. Unit from the supplier or invoice. Example: buy wax in kg, store it in g.")).toBeInTheDocument();
 
     const placeholder = Array.from(purchaseUnit.options).find((option) => option.value === "");
@@ -456,7 +468,7 @@ describe("Admin inventory workspace", () => {
   it("filters movement ledger rows", async () => {
     renderWithIntl(<InventoryWorkspace initialTab="movements" />);
 
-    expect(await screen.findByText("receipt")).toBeInTheDocument();
+    expect(await screen.findByText("Receipt")).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText("Item code"), { target: { value: "mat-wax" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
 
@@ -486,4 +498,282 @@ describe("Admin inventory workspace", () => {
       expect(getMaterial).not.toHaveBeenCalled();
     });
   });
+
+  it.each(["detail-first", "list-first"])("keeps the created material heading and receipt target aligned (%s)", async (order) => {
+    const jar = { ...materialDetail, id: "mat-jar", name: "Review jar", stock_uom: "piece" as const };
+    const listRefresh = deferred<MaterialListResponse>();
+    const jarDetail = deferred<MaterialDetailResponse>();
+    vi.mocked(createMaterial).mockResolvedValue(jar);
+    vi.mocked(getMaterial).mockImplementation((id) => id === jar.id ? jarDetail.promise : Promise.resolve(materialDetail));
+    renderWithIntl(<InventoryWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Soy wax" }));
+    await screen.findByRole("heading", { name: "Soy wax" });
+    fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "10" } });
+    vi.mocked(listMaterials).mockReturnValueOnce(listRefresh.promise);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: jar.name } });
+    fireEvent.click(screen.getByRole("button", { name: "Create material" }));
+    await waitFor(() => expect(getMaterial).toHaveBeenCalledWith(jar.id));
+    expect(screen.queryByRole("heading", { name: "Soy wax" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Record receipt" })).not.toBeInTheDocument();
+    if (order === "detail-first") {
+      await act(async () => { jarDetail.resolve(jar); });
+      expect(await screen.findByRole("button", { name: "Record receipt" })).toBeEnabled();
+      await act(async () => { listRefresh.resolve(materialList); });
+    } else {
+      await act(async () => { listRefresh.resolve(materialList); });
+      await act(async () => { jarDetail.resolve(jar); });
+    }
+    await waitFor(() => expect(screen.getByRole("button", { name: "Record receipt" })).toBeEnabled());
+    expect(screen.getByRole("heading", { name: jar.name })).toBeInTheDocument();
+    expect(screen.getByLabelText("Quantity")).toHaveValue(null);
+    const receipt = screen.getByRole("button", { name: "Record receipt" }).closest("form")!;
+    expect(within(receipt).getByLabelText("Stock unit")).toHaveValue("piece");
+    fireEvent.change(within(receipt).getByLabelText("Quantity"), { target: { value: "2" } });
+    fireEvent.submit(receipt);
+    await waitFor(() => expect(createMaterialReceipt).toHaveBeenCalledWith(jar.id, expect.objectContaining({ quantity: 2, uom: "piece" })));
+    expect(vi.mocked(getMaterial).mock.calls.filter(([id]) => id === materialDetail.id)).toHaveLength(1);
+  });
+
+  it.each(["success", "failure"])("ignores a late previous-material %s after selecting another material", async (result) => {
+    const wax = deferred<MaterialDetailResponse>();
+    const jar = { ...materialDetail, id: "mat-jar", name: "Jar", stock_uom: "piece" as const };
+    vi.mocked(listMaterials).mockResolvedValue({ materials: [...materialList.materials, jar], total: 2 });
+    vi.mocked(getMaterial).mockImplementation((id) => id === jar.id ? Promise.resolve(jar) : wax.promise);
+    renderWithIntl(<InventoryWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Soy wax" }));
+    expect(screen.queryByRole("button", { name: "Record receipt" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Jar" }));
+    await screen.findByRole("heading", { name: "Jar" });
+    await act(async () => { if (result === "success") wax.resolve(materialDetail); else wax.reject(new Error("Old wax failed")); });
+    expect(screen.getByRole("heading", { name: "Jar" })).toBeInTheDocument();
+    expect(screen.queryByText("Old wax failed")).not.toBeInTheDocument();
+    const adjustment = screen.getByRole("button", { name: "Save stock change" }).closest("form")!;
+    fireEvent.change(within(adjustment).getByLabelText("Quantity delta"), { target: { value: "-1" } });
+    fireEvent.change(within(adjustment).getByLabelText("Reason"), { target: { value: "Broken jar" } });
+    fireEvent.submit(adjustment);
+    await waitFor(() => expect(createMaterialAdjustment).toHaveBeenCalledWith(jar.id, expect.objectContaining({ quantity_delta: -1, uom: "piece" })));
+  });
+
+  it("resets receipt and adjustment drafts when the selected material changes", async () => {
+    const jar = { ...materialDetail, id: "mat-jar", name: "Jar", stock_uom: "piece" as const };
+    vi.mocked(listMaterials).mockResolvedValue({ materials: [...materialList.materials, jar], total: 2 });
+    vi.mocked(getMaterial).mockImplementation((id) => Promise.resolve(id === jar.id ? jar : materialDetail));
+    renderWithIntl(<InventoryWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Soy wax" }));
+    await screen.findByRole("heading", { name: "Soy wax" });
+    fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "100" } });
+    fireEvent.change(screen.getByLabelText("Quantity delta"), { target: { value: "-10" } });
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Wax-only reason" } });
+    fireEvent.click(screen.getByRole("button", { name: "Jar" }));
+    await screen.findByRole("heading", { name: "Jar" });
+    expect(screen.getByLabelText("Quantity")).toHaveValue(null);
+    expect(screen.getByLabelText("Quantity delta")).toHaveValue(null);
+    expect(screen.getByLabelText("Reason")).toHaveValue("");
+    const forms = ["Record receipt", "Save stock change"].map((name) => screen.getByRole("button", { name }).closest("form")!);
+    for (const form of forms) expect(within(form).getByLabelText("Stock unit")).toHaveValue("piece");
+  });
+
+  it("does not expose mutation forms for mismatched or failed material detail and offers retry", async () => {
+    vi.mocked(getMaterial).mockResolvedValueOnce({ ...materialDetail, id: "wrong-material" });
+    renderWithIntl(<InventoryWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Soy wax" }));
+    const retry = await screen.findByRole("button", { name: "Retry Material details" });
+    expect(screen.queryByRole("button", { name: "Record receipt" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save stock change" })).not.toBeInTheDocument();
+    expect(createMaterialReceipt).not.toHaveBeenCalled();
+    expect(createMaterialAdjustment).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    expect(await screen.findByRole("button", { name: "Record receipt" })).toBeEnabled();
+  });
+
+  it("keeps healthy materials usable when unrelated valuation loading fails", async () => {
+    vi.mocked(listValuationLayers).mockRejectedValue(new Error("Layers unavailable"));
+    renderWithIntl(<InventoryWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Soy wax" }));
+    expect(await screen.findByRole("button", { name: "Record receipt" })).toBeEnabled();
+    expect(screen.queryByText("No materials yet.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Layers unavailable/)).not.toBeInTheDocument();
+  });
+
+  it("retries only the failed valuation resource and distinguishes failure from empty", async () => {
+    vi.mocked(listValuationLayers).mockRejectedValueOnce(new Error("Layers unavailable"));
+    renderWithIntl(<InventoryWorkspace initialTab="valuation" />);
+    const retry = await screen.findByRole("button", { name: "Retry Stock value rows" });
+    expect(screen.queryByText("No stock value rows yet.")).not.toBeInTheDocument();
+    expect(await screen.findByText("AM-001")).toBeInTheDocument();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByText(/Layers unavailable/)).not.toBeInTheDocument());
+    expect(listValuationLayers).toHaveBeenCalledTimes(2);
+    expect(listMaterials).toHaveBeenCalledTimes(1);
+    expect(listCogsRows).toHaveBeenCalledTimes(1);
+  });
+
+  it("never submits fallback settings after their initial load fails", async () => {
+    vi.mocked(getInventoryValuationSettings).mockRejectedValueOnce(new Error("Settings unavailable"));
+    renderWithIntl(<InventoryWorkspace initialTab="valuation" />);
+    const retry = await screen.findByRole("button", { name: "Retry Stock value settings" });
+    expect(screen.queryByRole("button", { name: "Save settings" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Record opening balance" })).toBeDisabled();
+    fireEvent.submit(screen.getByRole("button", { name: "Record opening balance" }).closest("form")!);
+    expect(recordOpeningBalance).not.toHaveBeenCalled();
+    expect(updateInventoryValuationSettings).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    expect(await screen.findByRole("button", { name: "Save settings" })).toBeEnabled();
+  });
+
+  it("keeps receipt success separate from a failed refresh and prevents resubmission with unavailable detail", async () => {
+    vi.mocked(getMaterial).mockResolvedValueOnce(materialDetail).mockRejectedValue(new Error("Detail refresh unavailable"));
+    renderWithIntl(<InventoryWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Soy wax" }));
+    const receipt = (await screen.findByRole("button", { name: "Record receipt" })).closest("form")!;
+    vi.mocked(listMaterials).mockRejectedValue(new Error("List refresh unavailable"));
+    fireEvent.change(within(receipt).getByLabelText("Quantity"), { target: { value: "2" } });
+    fireEvent.submit(receipt);
+    expect(await screen.findByText("Receipt recorded.")).toBeInTheDocument();
+    expect(await screen.findByText(/Detail refresh unavailable/)).toBeInTheDocument();
+    expect(screen.getByText(/Showing the last loaded data/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Record receipt" })).not.toBeInTheDocument();
+    expect(createMaterialReceipt).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides recipe rows from an older filter and ignores late responses", async () => {
+    const draft = deferred<typeof recipeList>();
+    vi.mocked(listRecipes).mockImplementation(({ status } = {}) => status === "draft" ? draft.promise : Promise.resolve(recipeList));
+    renderWithIntl(<InventoryWorkspace initialTab="recipes" />);
+    await screen.findByText("lavender-candle");
+    fireEvent.click(screen.getByRole("button", { name: "Draft" }));
+    expect(screen.queryByText("lavender-candle")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Active" }));
+    await screen.findByText("lavender-candle");
+    await act(async () => { draft.resolve({ recipes: [{ ...recipeList.recipes[0]!, product_id: "stale-draft" }], total: 1 }); });
+    expect(screen.queryByText("stale-draft")).not.toBeInTheDocument();
+    expect(screen.getByText("lavender-candle")).toBeInTheDocument();
+  });
+
+  it.each([
+    [InventoryCogsPage, "Sold-cost rows", "AM-001", "Stock value rows"],
+    [InventoryLayersPage, "Stock value rows", "mat-wax", "Sold-cost rows"],
+    [InventoryExceptionsPage, "Stock value warnings", "Missing receipt evidence", "Stock value rows"],
+  ])("renders dedicated valuation routes without unrelated forms", async (Page, heading, content, otherHeading) => {
+    navigationMock.searchParams = new URLSearchParams("order_id=order-1&item_type=material&item_id=mat-wax");
+    renderWithIntl(<Page />);
+    expect(screen.getByRole("heading", { level: 1, name: heading })).toBeInTheDocument();
+    expect((await screen.findAllByText(content, { exact: false })).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("heading", { name: otherHeading })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save settings" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Recipes" })).toHaveAttribute("href", "/admin/inventory/recipes?order_id=order-1&item_type=material&item_id=mat-wax");
+  });
+
+  it("uses route props for the active navigation and associated persistent labels", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderWithIntl(<InventoryWorkspace initialTab="materials" />);
+    expect(screen.getByRole("link", { name: "Materials" })).toHaveAttribute("aria-current", "page");
+    const name = screen.getByLabelText("Name");
+    await user.click(document.querySelector('label[for="' + name.id + '"]')!);
+    expect(name).toHaveFocus();
+    await user.type(name, "Wax");
+    expect(screen.getByLabelText("Name")).toHaveValue("Wax");
+    rerender(<InventoryWorkspace initialTab="recipes" />);
+    expect(screen.getByRole("link", { name: "Recipes" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Materials" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByLabelText("Effective date")).toHaveAttribute("type", "date");
+  });
+
+
+  it.each(["materials", "recipes", "batches", "valuation", "movements"] as const)("associates every visible form control with a persistent label in %s", async (tab) => {
+    const { container } = renderWithIntl(<InventoryWorkspace initialTab={tab} />);
+    await waitFor(() => expect(container.querySelector('[aria-busy="true"]')).not.toBeInTheDocument());
+    for (const control of container.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input,select,textarea")) {
+      expect(control.labels?.length, "Missing label for " + control.name).toBeGreaterThan(0);
+    }
+  });
+
+  it("preserves decimal and cents receipt payloads while describing their units", async () => {
+    renderWithIntl(<InventoryWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Soy wax" }));
+    const receipt = (await screen.findByRole("button", { name: "Record receipt" })).closest("form")!;
+    const unitCost = within(receipt).getByLabelText("Unit cost");
+    const totalCost = within(receipt).getByLabelText("Total cost, cents");
+    expect(unitCost).toHaveAccessibleDescription(/decimal amount/);
+    expect(totalCost).toHaveAccessibleDescription(/100 cents = EUR 1.00/);
+    fireEvent.change(within(receipt).getByLabelText("Quantity"), { target: { value: "2" } });
+    fireEvent.change(unitCost, { target: { value: "1.25" } });
+    fireEvent.change(totalCost, { target: { value: "250" } });
+    fireEvent.submit(receipt);
+    await waitFor(() => expect(createMaterialReceipt).toHaveBeenCalledWith(materialDetail.id, expect.objectContaining({ unit_cost_amount: "1.25", total_cost_cents: 250, currency: "EUR" })));
+  });
+
+  it("retains saved settings read-only when their refresh fails", async () => {
+    vi.mocked(getInventoryValuationSettings).mockResolvedValueOnce(settings).mockRejectedValue(new Error("Settings refresh unavailable"));
+    renderWithIntl(<InventoryWorkspace initialTab="valuation" />);
+    const save = await screen.findByRole("button", { name: "Save settings" });
+    const form = save.closest("form")!;
+    fireEvent.submit(form);
+    expect(await screen.findByText("Stock value settings saved.")).toBeInTheDocument();
+    await screen.findByText(/Settings refresh unavailable/);
+    expect(save).toBeDisabled();
+    expect(screen.getByLabelText("Stock mode")).toBeDisabled();
+    fireEvent.submit(form);
+    expect(updateInventoryValuationSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders operational inventory terms in Bulgarian", async () => {
+    vi.mocked(listInventoryMovements).mockResolvedValue({ movements: [{ ...movements.movements[0]!, review_state: "unreviewed" }], total: 1 });
+    renderWithIntl(<InventoryWorkspace initialTab="movements" />, { locale: "bg" });
+    expect(await screen.findByText("Непроверено")).toBeInTheDocument();
+    expect(screen.getByText("Доставка")).toBeInTheDocument();
+    expect(screen.queryByText("unreviewed")).not.toBeInTheDocument();
+  });
+
+
+  it("does not let a pending unrelated refresh block another verified receipt", async () => {
+    vi.mocked(listValuationLayers).mockReturnValue(new Promise(() => undefined));
+    renderWithIntl(<InventoryWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Soy wax" }));
+    const receipt = (await screen.findByRole("button", { name: "Record receipt" })).closest("form")!;
+    fireEvent.change(within(receipt).getByLabelText("Quantity"), { target: { value: "2" } });
+    fireEvent.submit(receipt);
+    await screen.findByText("Receipt recorded.");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Record receipt" })).toBeEnabled());
+    expect(getMaterial).toHaveBeenCalledTimes(2);
+  });
+
+
+  it("follows material query navigation without leaving the previous material actionable", async () => {
+    const jar = { ...materialDetail, id: "mat-jar", name: "Jar", stock_uom: "piece" as const };
+    const jarRead = deferred<MaterialDetailResponse>();
+    vi.mocked(getMaterial).mockImplementation((id) => id === jar.id ? jarRead.promise : Promise.resolve(materialDetail));
+    navigationMock.searchParams = new URLSearchParams("material_id=mat-wax");
+    const { rerender } = renderWithIntl(<InventoryWorkspace />);
+    await screen.findByRole("heading", { name: "Soy wax" });
+    navigationMock.searchParams = new URLSearchParams("material_id=mat-jar");
+    rerender(<InventoryWorkspace />);
+    expect(screen.queryByRole("heading", { name: "Soy wax" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Record receipt" })).not.toBeInTheDocument();
+    await act(async () => { jarRead.resolve(jar); });
+    expect(await screen.findByRole("heading", { name: "Jar" })).toBeInTheDocument();
+    const receipt = screen.getByRole("button", { name: "Record receipt" }).closest("form")!;
+    fireEvent.change(within(receipt).getByLabelText("Quantity"), { target: { value: "2" } });
+    fireEvent.submit(receipt);
+    await waitFor(() => expect(createMaterialReceipt).toHaveBeenCalledWith(jar.id, expect.objectContaining({ quantity: 2, uom: "piece" })));
+    navigationMock.searchParams = new URLSearchParams("material_id=mat-wax");
+    rerender(<InventoryWorkspace />);
+    expect(await screen.findByRole("heading", { name: "Soy wax" })).toBeInTheDocument();
+  });
+
+  it("synchronizes applied movement filters and their inputs after query-only navigation", async () => {
+    navigationMock.searchParams = new URLSearchParams("item_type=material&item_id=mat-wax&order_id=order-1");
+    const { rerender } = renderWithIntl(<InventoryWorkspace initialTab="movements" />);
+    await waitFor(() => expect(listInventoryMovements).toHaveBeenCalledWith(expect.objectContaining({ itemId: "mat-wax", orderId: "order-1" })));
+    navigationMock.searchParams = new URLSearchParams("item_type=finished_good&item_id=candle&order_id=order-2");
+    rerender(<InventoryWorkspace initialTab="movements" />);
+    await waitFor(() => expect(listInventoryMovements).toHaveBeenLastCalledWith(expect.objectContaining({ itemType: "finished_good", itemId: "candle", orderId: "order-2" })));
+    expect(screen.getByLabelText("Item code")).toHaveValue("candle");
+    expect(screen.getByLabelText("Item type")).toHaveValue("finished_good");
+    navigationMock.searchParams = new URLSearchParams("item_type=material&item_id=mat-wax&order_id=order-1");
+    rerender(<InventoryWorkspace initialTab="movements" />);
+    await waitFor(() => expect(listInventoryMovements).toHaveBeenLastCalledWith(expect.objectContaining({ itemType: "material", itemId: "mat-wax", orderId: "order-1" })));
+    expect(screen.getByLabelText("Item code")).toHaveValue("mat-wax");
+  });
+
 });

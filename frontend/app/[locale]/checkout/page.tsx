@@ -8,7 +8,6 @@ import { useCart } from "@/contexts/CartContext";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   createOrder,
-  calculateShipping,
   getDeliverySettings,
   getPublicPaymentSettings,
 } from "@/lib/api";
@@ -18,11 +17,10 @@ import { useLocalizedError } from "@/lib/useLocalizedError";
 import { useCookieConsent } from "@/contexts/CookieConsentContext";
 import { policyPath } from "@/lib/legal";
 import { formatPrice } from "@/lib/utils";
+import { deliveryShippingCents } from "@/lib/shipping";
 import { resolveMediaUrl } from "@/lib/media";
-import {
-  FREE_SHIPPING_THRESHOLD_CENTS,
-  INTERNAL_DELIVERY_CENTS,
-} from "@/lib/constants";
+import { FREE_SHIPPING_THRESHOLD_CENTS } from "@/lib/constants";
+import { FormErrorSummary, type FormErrorSummaryItem } from "@/components/ui/FormErrorSummary";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import {
@@ -30,50 +28,15 @@ import {
   validateDelivery,
   type DeliveryValidationErrors,
 } from "@/components/checkout/DeliverySection";
-import { CourierComparison } from "@/components/checkout/CourierComparison";
 import { ShippingPriceSummary } from "@/components/checkout/ShippingPriceSummary";
 import type {
-  CalculateShippingRequest,
-  Courier,
-  CourierDeliveryMethod,
   DeliveryInfo,
   DeliverySettingsResponse,
   PaymentMethod,
   PublicPaymentSettingsResponse,
-  ShippingPriceSource,
-  ShippingQuote,
 } from "@/lib/types";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-type DeliveryPhase = "method" | "approximate" | "exact" | "ready";
-
-const ALL_COURIERS: Courier[] = ["speedy", "econt"];
-
-function courierMethodEnabled(
-  settings: DeliverySettingsResponse | null,
-  courier: Courier,
-  method: CourierDeliveryMethod,
-): boolean {
-  if (!settings) return true;
-  const key = `${courier}_${method}_enabled` as keyof Pick<
-    DeliverySettingsResponse,
-    | "speedy_office_enabled"
-    | "speedy_door_enabled"
-    | "econt_office_enabled"
-    | "econt_door_enabled"
-  >;
-  return settings[key];
-}
-
-function enabledCouriersForMethod(
-  settings: DeliverySettingsResponse | null,
-  method: CourierDeliveryMethod,
-): Courier[] {
-  return ALL_COURIERS.filter((courier) =>
-    courierMethodEnabled(settings, courier, method),
-  );
-}
 
 export default function CheckoutPage() {
   const t = useTranslations("checkout");
@@ -99,19 +62,11 @@ export default function CheckoutPage() {
   const [delivery, setDelivery] = useState<Partial<DeliveryInfo>>({});
   const [deliveryErrors, setDeliveryErrors] =
     useState<DeliveryValidationErrors>({});
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>("cod");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  // Shipping-pricing state (Phase A)
-  const [deliveryPhase, setDeliveryPhase] = useState<DeliveryPhase>("method");
-  const [quotes, setQuotes] = useState<ShippingQuote[]>([]);
-  const [selectedQuote, setSelectedQuote] = useState<ShippingQuote | null>(
-    null,
-  );
-  const [quotesLoading, setQuotesLoading] = useState(false);
-  const [shippingError, setShippingError] = useState(false);
   const [deliverySettings, setDeliverySettings] =
     useState<DeliverySettingsResponse | null>(null);
 
@@ -120,6 +75,9 @@ export default function CheckoutPage() {
 
   const emailRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [validationActive, setValidationActive] = useState(false);
+  const [focusRequest, setFocusRequest] = useState(0);
   const hasRedirected = useRef(false);
   const trackedCheckoutStart = useRef(false);
   const paymentMethodTouched = useRef(false);
@@ -159,7 +117,7 @@ export default function CheckoutPage() {
         setPaymentSettings(settings);
         setPaymentMethod((current) => {
           const methods = settings.available_payment_methods;
-          if (paymentMethodTouched.current && methods.includes(current))
+          if (paymentMethodTouched.current && current && methods.includes(current))
             return current;
           return methods[0] ?? "cod";
         });
@@ -207,8 +165,18 @@ export default function CheckoutPage() {
     }
   }, [isLoading, items, total_cents]);
 
+  function reachableDeliveryErrors(value: Partial<DeliveryInfo>): DeliveryValidationErrors {
+    const next = validateDelivery(value, (key) => tRoot(key)).errors;
+    if (!value.method) return next.method ? { method: next.method } : {};
+    const courier = value.method === "office" ? value.office?.courier : value.door?.courier;
+    if (value.method !== "internal" && !courier) return next.courier ? { courier: next.courier } : {};
+    if (value.method === "office" && !value.office?.office_id) return next.office ? { office: next.office } : {};
+    return next;
+  }
+
   const handleDeliveryChange = useCallback((next: Partial<DeliveryInfo>) => {
     setDelivery(next);
+    if (validationActive) setDeliveryErrors(reachableDeliveryErrors(next));
     if (next.method === "internal") {
       const signature = "internal";
       if (signature === lastDeliverySignatureRef.current) return;
@@ -228,7 +196,7 @@ export default function CheckoutPage() {
       delivery_method: next.method,
       delivery_courier: courier,
     });
-  }, []);
+  }, [tRoot, validationActive]);
 
   const validateEmail = useCallback(
     (value: string): string | null => {
@@ -268,172 +236,16 @@ export default function CheckoutPage() {
     });
   }, [name, validateName]);
 
-  // --- Shipping calculation (two-phase) ---
-  // Derive the calculate request from the exposed delivery state and cart total.
-  // On city/address entry → approximate (both couriers); on office/address
-  // confirmation → exact (chosen courier only). Free shipping short-circuits.
+  // Fixed fees are derived from the current form, never from a previous request.
   const method = delivery.method;
-  const office = delivery.office ?? null;
-  const door = delivery.door ?? null;
-  const internal = delivery.internal ?? null;
-  const currentCourier: Courier | undefined = office?.courier ?? door?.courier;
-  const officeConfirmed = Boolean(office?.office_id);
-  const officeCity = office?.city ?? "";
-  const officeId = office?.office_id ?? null;
-  const doorCity = door?.city ?? "";
-  const doorPostal = door?.postal_code ?? "";
-  const doorStreet = door?.street ?? "";
-  const doorComplete = Boolean(doorCity && doorPostal && doorStreet);
-  const internalComplete = Boolean(
-    internal?.city && internal.postal_code && internal.street,
-  );
+  const currentCourier = delivery.office?.courier ?? delivery.door?.courier;
+  const shippingCents = deliveryShippingCents(delivery, total_cents);
+  const codIneligible = paymentSettings !== null &&
+    total_cents + (shippingCents ?? 0) > paymentSettings.pay_on_delivery_max_cents;
 
   useEffect(() => {
-    if (!method) {
-      setDeliveryPhase("method");
-      setQuotes([]);
-      setSelectedQuote(null);
-      setShippingError(false);
-      return;
-    }
-
-    if (method === "internal") {
-      setDeliveryPhase(internalComplete ? "ready" : "method");
-      setQuotes([]);
-      setSelectedQuote(null);
-      setShippingError(false);
-      return;
-    }
-
-    if (!currentCourier) {
-      setDeliveryPhase("method");
-      setQuotes([]);
-      setSelectedQuote(null);
-      setShippingError(false);
-      return;
-    }
-
-    if (!courierMethodEnabled(deliverySettings, currentCourier, method)) {
-      setDeliveryPhase("method");
-      setQuotes([]);
-      setSelectedQuote(null);
-      setShippingError(false);
-      return;
-    }
-
-    // Free shipping — no courier call needed.
-    if (qualifiesForFreeShipping) {
-      const freeQuote: ShippingQuote = {
-        courier: currentCourier,
-        cents: 0,
-        estimated_delivery_days: null,
-        is_fallback: false,
-        price_source: "live",
-        quoted_at: new Date().toISOString(),
-      };
-      setQuotes([freeQuote]);
-      setSelectedQuote(freeQuote);
-      setDeliveryPhase("ready");
-      setShippingError(false);
-      return;
-    }
-
-    const isExact = method === "office" ? officeConfirmed : doorComplete;
-    // Office mode quotes against the selected office's city; door mode against
-    // the typed city. Office approximate (no city yet) is skipped — it jumps
-    // straight to exact once an office is picked.
-    const city = method === "office" ? officeCity : doorCity;
-
-    // Approximate needs at least a city for door; office approximate is skipped
-    // (we quote only once an office — and thus its city — is selected).
-    if (!isExact && method === "door" && !doorCity) {
-      setDeliveryPhase("method");
-      setQuotes([]);
-      setSelectedQuote(null);
-      setShippingError(false);
-      return;
-    }
-    if (!isExact && method === "office") {
-      // Waiting for office selection — nothing to quote yet.
-      setDeliveryPhase("method");
-      setQuotes([]);
-      setSelectedQuote(null);
-      setShippingError(false);
-      return;
-    }
-
-    let cancelled = false;
-    const couriers: Courier[] = isExact
-      ? [currentCourier]
-      : enabledCouriersForMethod(deliverySettings, method);
-    if (couriers.length === 0) {
-      setDeliveryPhase("method");
-      setQuotes([]);
-      setSelectedQuote(null);
-      setShippingError(false);
-      return;
-    }
-    const payload: CalculateShippingRequest = {
-      method,
-      city,
-      office_id: method === "office" ? officeId : null,
-      address: method === "door" && door ? door : null,
-      items_total_cents: total_cents,
-      couriers,
-    };
-
-    // Debounce so door-address keystrokes don't fire a request each time.
-    const timer = setTimeout(() => {
-      setQuotesLoading(true);
-      setShippingError(false);
-      setDeliveryPhase(isExact ? "exact" : "approximate");
-      calculateShipping(payload)
-        .then((res) => {
-          if (cancelled) return;
-          setQuotes(res.quotes);
-          setSelectedQuote((prev) => {
-            if (isExact) return res.quotes[0] ?? null;
-            const match = prev
-              ? res.quotes.find((q) => q.courier === prev.courier)
-              : undefined;
-            return match ?? res.quotes[0] ?? null;
-          });
-          if (isExact) setDeliveryPhase("ready");
-        })
-        .catch(() => {
-          if (!cancelled) {
-            // Surface the failure so a sub-€50 customer isn't silently stranded
-            // with only the generic "choose a shipping option" message.
-            setQuotes([]);
-            setSelectedQuote(null);
-            setShippingError(true);
-          }
-        })
-        .finally(() => {
-          if (!cancelled) setQuotesLoading(false);
-        });
-    }, 400);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [
-    method,
-    currentCourier,
-    officeConfirmed,
-    officeCity,
-    officeId,
-    doorComplete,
-    doorCity,
-    doorPostal,
-    doorStreet,
-    internalComplete,
-    door,
-    total_cents,
-    qualifiesForFreeShipping,
-    deliverySettings,
-  ]);
+    if (codIneligible && paymentMethod === "cod") setPaymentMethod(null);
+  }, [codIneligible, paymentMethod]);
 
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
@@ -446,63 +258,39 @@ export default function CheckoutPage() {
         setSubmitError(t("unavailableItems"));
         return;
       }
-      if (emailError || nameError) {
-        setErrors({
-          ...(emailError ? { email: emailError } : {}),
-          ...(nameError ? { name: nameError } : {}),
-        });
-        if (emailError) {
-          emailRef.current?.focus();
-        } else {
-          nameRef.current?.focus();
-        }
+      const { valid, normalized } = validateDelivery(delivery, (key) => tRoot(key));
+      const dErrors = reachableDeliveryErrors(delivery);
+      const availablePaymentMethods = paymentSettings?.available_payment_methods ?? [];
+      const paymentError = !paymentMethod || !availablePaymentMethods.includes(paymentMethod) || (paymentMethod === "cod" && codIneligible)
+        ? t("paymentMethod.required") : null;
+      const nextErrors = {
+        ...(emailError ? { email: emailError } : {}),
+        ...(nameError ? { name: nameError } : {}),
+        ...(paymentError ? { payment: paymentError } : {}),
+      };
+      setErrors(nextErrors);
+      setDeliveryErrors(dErrors);
+      if (Object.keys(nextErrors).length || !valid || !normalized) {
+        setValidationActive(true);
+        setFocusRequest((request) => request + 1);
         return;
       }
+      if (!paymentMethod) return;
 
-      const {
-        valid,
-        errors: dErrors,
-        normalized,
-      } = validateDelivery(delivery, (k) => tRoot(k));
-      if (!valid || !normalized) {
-        setDeliveryErrors(dErrors);
-        return;
-      }
-
-      setErrors({});
-      setDeliveryErrors({});
-
-      const isInternalDelivery = normalized.method === "internal";
-
-      // Require a courier quote unless this is free or in-house delivery.
-      if (!qualifiesForFreeShipping && !isInternalDelivery && !selectedQuote) {
+      const shippingCents = deliveryShippingCents(normalized, total_cents);
+      if (shippingCents === null) {
         setSubmitError(t("delivery.shippingRequired"));
         return;
       }
-
-      const availablePaymentMethods =
-        paymentSettings?.available_payment_methods ?? [];
-      if (!availablePaymentMethods.includes(paymentMethod)) {
-        setSubmitError(t("paymentMethod.unavailable"));
+      if (paymentMethod === "cod" && paymentSettings &&
+          total_cents + shippingCents > paymentSettings.pay_on_delivery_max_cents) {
+        setPaymentMethod(null);
+        setSubmitError(t("paymentMethod.codUnavailable", {
+          amount: formatPrice(paymentSettings.pay_on_delivery_max_cents),
+        }));
         return;
       }
-
       setIsSubmitting(true);
-      const shippingCents = qualifiesForFreeShipping
-        ? 0
-        : isInternalDelivery
-          ? INTERNAL_DELIVERY_CENTS
-          : (selectedQuote?.cents ?? 0);
-      const shippingPriceSource: ShippingPriceSource =
-        qualifiesForFreeShipping || isInternalDelivery
-          ? "live"
-          : (selectedQuote?.price_source ?? "live");
-      const shippingIsFallback = qualifiesForFreeShipping || isInternalDelivery
-        ? false
-        : (selectedQuote?.is_fallback ?? false);
-      const shippingQuotedAt = qualifiesForFreeShipping || isInternalDelivery
-        ? null
-        : (selectedQuote?.quoted_at ?? null);
 
       try {
         trackAnalytics("order_submit", {
@@ -519,9 +307,9 @@ export default function CheckoutPage() {
           payment_method: paymentMethod,
           analytics_consent: analyticsConsent,
           shipping_cents: shippingCents,
-          shipping_price_source: shippingPriceSource,
-          shipping_is_fallback: shippingIsFallback,
-          shipping_quoted_at: shippingQuotedAt,
+          shipping_price_source: "fixed",
+          shipping_is_fallback: false,
+          shipping_quoted_at: null,
         });
         if (order.stripe_checkout_url) {
           trackAnalytics("payment_redirect", {
@@ -556,6 +344,7 @@ export default function CheckoutPage() {
       notes,
       delivery,
       paymentMethod,
+      codIneligible,
       paymentSettings,
       validateEmail,
       validateName,
@@ -564,8 +353,6 @@ export default function CheckoutPage() {
       tRoot,
       getLocalizedError,
       total_cents,
-      qualifiesForFreeShipping,
-      selectedQuote,
       unavailable_items,
     ],
   );
@@ -599,7 +386,24 @@ export default function CheckoutPage() {
   const handlePaymentMethodChange = (method: PaymentMethod) => {
     paymentMethodTouched.current = true;
     setPaymentMethod(method);
+    setErrors((previous) => ({ ...previous, payment: "" }));
+    setSubmitError(null);
   };
+
+  const deliverySummaryFields = [
+    ["method", "method.label", "delivery-method-group"],
+    ["courier", "courier.label", "delivery-courier-group"],
+    ["office", "office.selected", "delivery-office-group"],
+    ["city", "door.cityLabel", delivery.method === "internal" ? "delivery-internal-city" : "delivery-door-city"],
+    ["postalCode", "door.postalCodeLabel", delivery.method === "internal" ? "delivery-internal-postal-code" : "delivery-door-postal-code"],
+    ["street", "door.streetLabel", delivery.method === "internal" ? "delivery-internal-street" : "delivery-door-street"],
+    ["phone", "phoneLabel", "delivery-phone"],
+  ] as const;
+  const summaryItems: FormErrorSummaryItem[] = [
+    ...["email", "name"].flatMap((field) => errors[field] ? [{ id: field, label: t(field), message: errors[field], targetId: "checkout-" + field }] : []),
+    ...deliverySummaryFields.flatMap(([field, label, targetId]) => deliveryErrors[field] ? [{ id: field, label: t("delivery." + label), message: deliveryErrors[field]!, targetId }] : []),
+    ...(errors.payment ? [{ id: "payment", label: t("paymentMethod.label"), message: errors.payment, targetId: showPaymentUnavailable ? "checkout-payment-section" : "checkout-payment-group" }] : []),
+  ];
 
   if (isLoading) {
     return (
@@ -635,11 +439,13 @@ export default function CheckoutPage() {
 
         <div className="grid gap-12 lg:grid-cols-[1fr_400px]">
           <form
+            ref={formRef}
             id="checkout-form"
             onSubmit={handleSubmit}
             noValidate
-            data-delivery-phase={deliveryPhase}
+            data-delivery-phase={shippingCents === null ? "method" : "ready"}
           >
+            <FormErrorSummary items={summaryItems} focusRequest={focusRequest} />
             <div aria-live="polite" className="mb-6">
               {submitError && (
                 <div className="rounded-brand border border-error/20 bg-error/10 px-4 py-3 text-sm text-error">
@@ -694,7 +500,11 @@ export default function CheckoutPage() {
                 id="checkout-email"
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setEmail(value);
+                  if (validationActive) setErrors((previous) => ({ ...previous, email: validateEmail(value) ?? "" }));
+                }}
                 onBlur={handleEmailBlur}
                 aria-required="true"
                 aria-invalid={errors.email ? "true" : undefined}
@@ -729,7 +539,11 @@ export default function CheckoutPage() {
                 id="checkout-name"
                 type="text"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setName(value);
+                  if (validationActive) setErrors((previous) => ({ ...previous, name: validateName(value) ?? "" }));
+                }}
                 onBlur={handleNameBlur}
                 aria-required="true"
                 aria-invalid={errors.name ? "true" : undefined}
@@ -760,16 +574,9 @@ export default function CheckoutPage() {
               deliverySettings={deliverySettings}
             />
 
-            {/* Courier price comparison — shown once a quote can be calculated */}
-            {!qualifiesForFreeShipping &&
-              (quotesLoading || quotes.length > 0) && (
-                <CourierComparison
-                  quotes={quotes}
-                  selectedCourier={selectedQuote?.courier ?? null}
-                  onSelect={setSelectedQuote}
-                  isLoading={quotesLoading}
-                />
-              )}
+            <p className="mb-6 text-sm text-muted">
+              {t("delivery.fixedRateNotice")}
+            </p>
 
             {/* Free-shipping celebration once the cart clears the threshold. */}
             {qualifiesForFreeShipping &&
@@ -782,16 +589,6 @@ export default function CheckoutPage() {
                   {t("delivery.freeShippingAchieved")}
                 </p>
               )}
-
-            {/* Calculate failure — offer the customer a way forward. */}
-            {shippingError && !quotesLoading && (
-              <div
-                className="mb-6 rounded-brand border border-error/20 bg-error/10 px-4 py-3 text-sm text-error"
-                role="alert"
-              >
-                {t("delivery.shippingError")}
-              </div>
-            )}
 
             {/* Order Notes */}
             <div className="mb-6">
@@ -812,7 +609,8 @@ export default function CheckoutPage() {
               />
             </div>
 
-            <div className="mb-6">
+            <div className="mb-6" id="checkout-payment-section" tabIndex={-1} aria-label={t("paymentMethod.label")} aria-describedby={errors.payment ? "checkout-payment-error" : undefined}>
+              {errors.payment && <p id="checkout-payment-error" className="mb-2 text-sm text-error">{errors.payment}</p>}
               <p className="mb-2 text-sm font-medium text-muted">
                 {t("paymentMethod.label")}
               </p>
@@ -829,14 +627,19 @@ export default function CheckoutPage() {
                 <div
                   className="flex flex-col gap-2"
                   role="radiogroup"
+                  id="checkout-payment-group"
+                  tabIndex={-1}
+                  aria-invalid={errors.payment ? "true" : undefined}
+                  aria-describedby={errors.payment ? "checkout-payment-error" : undefined}
                   aria-label={t("paymentMethod.label")}
                 >
                   {availablePaymentMethods.map((method) => {
                     const label = t(`paymentMethod.${method}`);
+                    const disabled = method === "cod" && codIneligible;
                     return (
                       <label
                         key={method}
-                        className={`flex cursor-pointer items-start gap-3 rounded-brand border px-4 py-3 transition-colors ${
+                        className={`flex ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"} items-start gap-3 rounded-brand border px-4 py-3 transition-colors ${
                           paymentMethod === method
                             ? "border-primary/60 bg-primary/10"
                             : "border-border/35 bg-surface/60 hover:border-muted/40"
@@ -847,6 +650,8 @@ export default function CheckoutPage() {
                           name="payment_method"
                           value={method}
                           checked={paymentMethod === method}
+                          disabled={disabled}
+                          aria-describedby={method === "cod" ? "checkout-cod-description" : undefined}
                           onChange={() => handlePaymentMethodChange(method)}
                           aria-label={label}
                           className="mt-1 accent-primary"
@@ -861,8 +666,8 @@ export default function CheckoutPage() {
                             </span>
                           )}
                           {method === "cod" && (
-                            <span className="mt-1 block text-xs leading-5 text-muted/75">
-                              {t("paymentMethod.codCopy", {
+                            <span id="checkout-cod-description" className="mt-1 block text-xs leading-5 text-muted/75">
+                              {t(disabled ? "paymentMethod.codUnavailable" : "paymentMethod.codCopy", {
                                 amount: formatPrice(
                                   paymentSettings?.pay_on_delivery_max_cents ??
                                     5000,
@@ -940,13 +745,7 @@ export default function CheckoutPage() {
               <div className="mt-4 border-t editorial-divider pt-4">
                 <ShippingPriceSummary
                   itemsTotalCents={total_cents}
-                  shippingCents={
-                    qualifiesForFreeShipping
-                      ? 0
-                      : method === "internal"
-                        ? INTERNAL_DELIVERY_CENTS
-                      : (selectedQuote?.cents ?? null)
-                  }
+                  shippingCents={shippingCents}
                 />
               </div>
 

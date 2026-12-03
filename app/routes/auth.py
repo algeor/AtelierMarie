@@ -3,6 +3,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
+from urllib.parse import urlencode
 
 import structlog
 from fastapi import APIRouter, Depends, Query, Request
@@ -107,7 +108,8 @@ async def callback(
         jwt_token = auth_service.create_jwt(user, new_session_id)
 
         # Redirect to frontend callback handler
-        redirect_url = f"{frontend_base}/auth/callback?success=true&redirect_to={return_to}"
+        callback_query = urlencode({"success": "true", "redirect_to": return_to})
+        redirect_url = f"{frontend_base}/auth/callback?{callback_query}"
         response = RedirectResponse(url=redirect_url, status_code=302)
 
         # Set JWT as HttpOnly cookie

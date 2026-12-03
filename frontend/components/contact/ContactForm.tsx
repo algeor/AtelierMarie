@@ -6,6 +6,7 @@ import { Link } from "@/i18n/navigation";
 import { submitContact } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
 import { useLocalizedError } from "@/lib/useLocalizedError";
+import { FormErrorSummary } from "@/components/ui/FormErrorSummary";
 import { Button } from "@/components/ui/Button";
 import { policyPath } from "@/lib/legal";
 import type { Locale } from "@/i18n/routing";
@@ -15,7 +16,9 @@ const MAX_NAME_LENGTH = 100;
 const MAX_EMAIL_LENGTH = 254;
 const MAX_MESSAGE_LENGTH = 2000;
 
-type FieldErrors = Partial<Record<"name" | "email" | "message", string>>;
+const FIELD_ORDER = ["name", "email", "message"] as const;
+type FieldName = (typeof FIELD_ORDER)[number];
+type FieldErrors = Partial<Record<FieldName, string>>;
 
 export function ContactForm() {
   const t = useTranslations("contact");
@@ -30,22 +33,47 @@ export function ContactForm() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [validationActive, setValidationActive] = useState(false);
+  const [focusRequest, setFocusRequest] = useState(0);
+
+  const validateField = useCallback(
+    (field: FieldName, value: string): string | undefined => {
+      const trimmed = value.trim();
+      switch (field) {
+        case "name":
+          if (!trimmed) return t("nameRequired");
+          if (trimmed.length > MAX_NAME_LENGTH) return t("nameTooLong");
+          break;
+        case "email":
+          if (!trimmed) return t("emailRequired");
+          if (trimmed.length > MAX_EMAIL_LENGTH) return t("emailTooLong");
+          if (!EMAIL_REGEX.test(trimmed)) return t("emailInvalid");
+          break;
+        case "message":
+          if (!trimmed) return t("messageRequired");
+          if (trimmed.length > MAX_MESSAGE_LENGTH) return t("messageTooLong");
+          break;
+      }
+      return undefined;
+    },
+    [t],
+  );
+
+  function updateFieldError(field: FieldName, value: string) {
+    if (!validationActive) return;
+    const error = validateField(field, value);
+    setErrors((previous) => ({ ...previous, [field]: error }));
+  }
 
   const validate = useCallback((): FieldErrors => {
     const next: FieldErrors = {};
-    if (!name.trim()) next.name = t("nameRequired");
-    else if (name.trim().length > MAX_NAME_LENGTH) next.name = t("nameTooLong");
-
-    if (!email.trim()) next.email = t("emailRequired");
-    else if (email.trim().length > MAX_EMAIL_LENGTH)
-      next.email = t("emailTooLong");
-    else if (!EMAIL_REGEX.test(email.trim())) next.email = t("emailInvalid");
-
-    if (!message.trim()) next.message = t("messageRequired");
-    else if (message.trim().length > MAX_MESSAGE_LENGTH)
-      next.message = t("messageTooLong");
+    const values = { name, email, message };
+    for (const field of FIELD_ORDER) {
+      const error = validateField(field, values[field]);
+      if (error) next[field] = error;
+    }
     return next;
-  }, [email, message, name, t]);
+  }, [email, message, name, validateField]);
 
   const handleSubmit = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
@@ -55,7 +83,12 @@ export function ContactForm() {
 
       const nextErrors = validate();
       setErrors(nextErrors);
-      if (Object.keys(nextErrors).length > 0) return;
+      const firstInvalidField = FIELD_ORDER.find((field) => nextErrors[field]);
+      if (firstInvalidField) {
+        setValidationActive(true);
+        setFocusRequest((request) => request + 1);
+        return;
+      }
 
       setIsSubmitting(true);
       try {
@@ -71,6 +104,8 @@ export function ContactForm() {
         setMessage("");
         setWebsite("");
         setErrors({});
+        setValidationActive(false);
+        setFocusRequest(0);
         setIsSuccess(true);
       } catch (error) {
         if (error instanceof ApiError) {
@@ -117,6 +152,8 @@ export function ContactForm() {
         />
       </div>
 
+      <FormErrorSummary focusRequest={focusRequest} items={FIELD_ORDER.flatMap((field) => errors[field] ? [{ id: field, label: t(field), message: errors[field]!, targetId: "contact-" + field }] : [])} />
+
       <div className="mb-5">
         <label
           htmlFor="contact-name"
@@ -129,7 +166,10 @@ export function ContactForm() {
           type="text"
           value={name}
           maxLength={MAX_NAME_LENGTH}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => {
+            setName(event.target.value);
+            updateFieldError("name", event.target.value);
+          }}
           aria-required="true"
           aria-invalid={errors.name ? "true" : undefined}
           aria-describedby={errors.name ? "contact-name-error" : undefined}
@@ -157,7 +197,10 @@ export function ContactForm() {
           type="email"
           value={email}
           maxLength={MAX_EMAIL_LENGTH}
-          onChange={(event) => setEmail(event.target.value)}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            updateFieldError("email", event.target.value);
+          }}
           aria-required="true"
           aria-invalid={errors.email ? "true" : undefined}
           aria-describedby={errors.email ? "contact-email-error" : undefined}
@@ -185,7 +228,10 @@ export function ContactForm() {
           rows={6}
           value={message}
           maxLength={MAX_MESSAGE_LENGTH}
-          onChange={(event) => setMessage(event.target.value)}
+          onChange={(event) => {
+            setMessage(event.target.value);
+            updateFieldError("message", event.target.value);
+          }}
           aria-required="true"
           aria-invalid={errors.message ? "true" : undefined}
           aria-describedby={

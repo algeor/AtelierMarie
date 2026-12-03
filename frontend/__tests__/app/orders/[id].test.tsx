@@ -1,11 +1,13 @@
 import React from "react";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import type { OrderResponse } from "@/lib/types";
 import { renderWithIntl } from "../../test-utils";
 
 const navigationState = vi.hoisted(() => ({
   searchParams: new URLSearchParams(),
+  orderId: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
 }));
 
 vi.mock("@/i18n/navigation", () => ({
@@ -21,7 +23,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 vi.mock("next/navigation", () => ({
-  useParams: () => ({ id: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d" }),
+  useParams: () => ({ id: navigationState.orderId }),
   useSearchParams: () => navigationState.searchParams,
 }));
 
@@ -32,6 +34,7 @@ vi.mock("next/link", () => ({
 }));
 
 import { getOrder } from "@/lib/api";
+import { ApiError } from "@/lib/api-client";
 import OrderDetailPage from "@/app/[locale]/orders/[id]/page";
 
 const mockedGetOrder = vi.mocked(getOrder);
@@ -70,6 +73,7 @@ describe("OrderDetailPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     navigationState.searchParams = new URLSearchParams();
+    navigationState.orderId = mockOrder.id;
   });
 
   it("displays order details", async () => {
@@ -93,6 +97,7 @@ describe("OrderDetailPage", () => {
       ...mockOrder,
       payment_method: "card",
       payment_status: "failed",
+      reserved_until: new Date(Date.now() + 60_000).toISOString(),
     });
     renderWithIntl(<OrderDetailPage />);
 
@@ -108,6 +113,7 @@ describe("OrderDetailPage", () => {
       ...mockOrder,
       payment_method: "card",
       payment_status: "failed",
+      reserved_until: new Date(Date.now() + 60_000).toISOString(),
     });
     renderWithIntl(<OrderDetailPage />);
 
@@ -117,7 +123,7 @@ describe("OrderDetailPage", () => {
     expect(mockedGetOrder).toHaveBeenCalledWith(mockOrder.id, "return-token");
     expect(screen.getByText("Retry payment")).toHaveAttribute(
       "href",
-      `/orders/${mockOrder.id}/retry-payment?token=return-token`
+      `/orders/${mockOrder.id}/retry-payment?payment_return_token=return-token`
     );
   });
 
@@ -133,14 +139,48 @@ describe("OrderDetailPage", () => {
     expect(screen.getByText("Delivered")).toBeInTheDocument();
   });
 
-  it("shows 'Order not found' on 404", async () => {
-    mockedGetOrder.mockRejectedValueOnce(new Error("Not found"));
+  it.each(["ORDER_NOT_FOUND", "NOT_FOUND"])("shows missing/access presentation for %s", async (code) => {
+    mockedGetOrder.mockRejectedValueOnce(new ApiError({ error: { code, message: "Not found", details: null } }));
     renderWithIntl(<OrderDetailPage />);
 
     await waitFor(() => {
       expect(screen.getByText("Order not found")).toBeInTheDocument();
     });
     expect(screen.getByText("Back to Orders")).toHaveAttribute("href", "/orders");
+  });
+
+  it("shows a load error and retries with the same order and token", async () => {
+    const user = userEvent.setup();
+    navigationState.searchParams = new URLSearchParams("token=return-token");
+    mockedGetOrder.mockRejectedValueOnce(new Error("Network offline")).mockResolvedValueOnce(mockOrder);
+    renderWithIntl(<OrderDetailPage />);
+    expect(await screen.findByText("Could not load order")).toBeInTheDocument();
+    expect(screen.queryByText("Order not found")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("There was a problem loading this order");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Order #a1b2c3d4")).toBeInTheDocument();
+    expect(mockedGetOrder.mock.calls).toEqual([[mockOrder.id, "return-token"], [mockOrder.id, "return-token"]]);
+  });
+
+  it.each(["NETWORK_ERROR", "RATE_LIMITED"])("offers recovery for %s", async (code) => {
+    mockedGetOrder.mockRejectedValueOnce(new ApiError({ error: { code, message: "Request failed", details: null } }));
+    renderWithIntl(<OrderDetailPage />);
+    expect(await screen.findByText("Could not load order")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("ignores an older request after navigation to another order", async () => {
+    let resolveOld!: (order: OrderResponse) => void;
+    mockedGetOrder.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }));
+    const nextOrder = { ...mockOrder, id: "next-order", customer_email: "next@example.com" };
+    mockedGetOrder.mockResolvedValueOnce(nextOrder);
+    const { rerender } = renderWithIntl(<OrderDetailPage />);
+    navigationState.orderId = nextOrder.id;
+    rerender(<OrderDetailPage />);
+    expect(await screen.findByText("next@example.com")).toBeInTheDocument();
+    await act(async () => { resolveOld(mockOrder); });
+    expect(screen.getByText("next@example.com")).toBeInTheDocument();
+    expect(screen.queryByText("alice@example.com")).not.toBeInTheDocument();
   });
 
   it("shows loading skeleton", () => {

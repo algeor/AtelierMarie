@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { usePathname, useRouter } from "@/i18n/navigation";
@@ -31,8 +32,13 @@ export function LanguageToggle() {
   const searchParams = useSearchParams();
 
   const [isOpen, setIsOpen] = useState(false);
+  const id = useId();
+  const triggerId = `language-trigger-${id}`;
+  const menuId = `language-menu-${id}`;
   const menuRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const initialFocusIndex = useRef(0);
 
   const current =
     LOCALES.find((l) => l.code === currentLocale) ?? LOCALES[0]!;
@@ -56,23 +62,65 @@ export function LanguageToggle() {
     };
   }, [isOpen]);
 
-  // Close on Escape and return focus to trigger
   useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && isOpen) {
-        setIsOpen(false);
-        triggerRef.current?.focus();
-      }
-    }
-
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-    };
+    if (isOpen) itemRefs.current[initialFocusIndex.current]?.focus();
   }, [isOpen]);
 
-  function handleSelect(target: Locale) {
+  function openMenu(index = 0) {
+    initialFocusIndex.current = index;
+    setIsOpen(true);
+    if (isOpen) itemRefs.current[index]?.focus();
+  }
+
+  function closeMenu() {
     setIsOpen(false);
+    triggerRef.current?.focus();
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (!isOpen) return;
+
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu();
+      return;
+    }
+
+    if (event.key === "Tab") {
+      // Remove menu items before the containing drawer's focus trap handles Tab.
+      // Native tabbing then continues from the trigger in either direction.
+      flushSync(() => setIsOpen(false));
+      triggerRef.current?.focus();
+      return;
+    }
+
+    const index = itemRefs.current.findIndex(
+      (item) => item === document.activeElement,
+    );
+    let nextIndex: number;
+    switch (event.key) {
+      case "ArrowDown":
+        nextIndex = (index + 1) % LOCALES.length;
+        break;
+      case "ArrowUp":
+        nextIndex = (index - 1 + LOCALES.length) % LOCALES.length;
+        break;
+      case "Home":
+        nextIndex = 0;
+        break;
+      case "End":
+        nextIndex = LOCALES.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    itemRefs.current[nextIndex]?.focus();
+  }
+
+  function handleSelect(target: Locale) {
+    closeMenu();
 
     if (target === currentLocale) {
       return;
@@ -92,13 +140,29 @@ export function LanguageToggle() {
   }
 
   return (
-    <div ref={menuRef} className="relative">
+    <div
+      ref={menuRef}
+      className="relative"
+      onKeyDown={handleKeyDown}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setIsOpen(false);
+      }}
+    >
       <button
+        id={triggerId}
         ref={triggerRef}
         type="button"
-        onClick={() => setIsOpen((open) => !open)}
+        onClick={() => (isOpen ? closeMenu() : openMenu())}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            event.stopPropagation();
+            openMenu(event.key === "ArrowDown" ? 0 : LOCALES.length - 1);
+          }
+        }}
         aria-haspopup="menu"
         aria-expanded={isOpen}
+        aria-controls={menuId}
         aria-label={t("changeLanguage")}
         className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2 rounded-brand transition-colors duration-fast hover:bg-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown focus-visible:ring-offset-2 focus-visible:ring-offset-warm-ivory"
       >
@@ -123,11 +187,12 @@ export function LanguageToggle() {
 
       {isOpen && (
         <div
+          id={menuId}
           role="menu"
-          aria-label={t("changeLanguage")}
+          aria-labelledby={triggerId}
           className="absolute right-0 mt-2 w-44 rounded-brand bg-white shadow-lg ring-1 ring-black/5 py-1 z-50"
         >
-          {LOCALES.map((option) => {
+          {LOCALES.map((option, index) => {
             const isActive = option.code === currentLocale;
             const itemLabel =
               option.code === "en"
@@ -138,8 +203,12 @@ export function LanguageToggle() {
             return (
               <button
                 key={option.code}
+                ref={(element) => {
+                  itemRefs.current[index] = element;
+                }}
                 role="menuitem"
                 type="button"
+                tabIndex={-1}
                 onClick={() => handleSelect(option.code)}
                 aria-current={isActive ? "true" : undefined}
                 aria-label={itemLabel}

@@ -741,7 +741,7 @@ describe("Admin Product Form Validation", () => {
     expect(payload?.is_active).toBe(false);
   });
 
-  it("clamps weight to the [1, 100000] range on blur", async () => {
+  it("preserves invalid weight for validation rather than silently submitting a different value", async () => {
     const { AdminProvider } = await import("@/contexts/AdminContext");
     const { AdminGuard } = await import("@/components/admin/AdminGuard");
     const CreateProductPage = (await import("@/app/[locale]/admin/products/new/page")).default;
@@ -759,14 +759,14 @@ describe("Admin Product Form Validation", () => {
     });
 
     const weightInput = screen.getByLabelText("Weight (grams)") as HTMLInputElement;
-    // Over the max → clamps down to 100000
+    // Retain the visible out-of-range value for the error summary.
     fireEvent.change(weightInput, { target: { value: "9999999" } });
     fireEvent.blur(weightInput);
-    expect(weightInput.value).toBe("100000");
-    // Decimal → floored; below min handled by falling back, so use a valid decimal
+    expect(weightInput.value).toBe("9999999");
+    // Fractional values remain visible rather than being silently floored.
     fireEvent.change(weightInput, { target: { value: "2.9" } });
     fireEvent.blur(weightInput);
-    expect(weightInput.value).toBe("2");
+    expect(weightInput.value).toBe("2.9");
   });
 
   it("blocks default active product creation until media is attached", async () => {

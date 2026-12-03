@@ -149,6 +149,7 @@ vi.mock("@/components/checkout/DeliverySection", () => ({
             office_id: "SP-1",
             office_name: "Speedy Office 1",
             office_type: "office",
+            city: "Sofia",
             phone: "+359888123456",
           },
           door: null,
@@ -168,6 +169,7 @@ vi.mock("@/components/checkout/DeliverySection", () => ({
         office_id: "SP-1",
         office_name: "Speedy Office 1",
         office_type: "office",
+        city: "Sofia",
         phone: "+359888123456",
       },
       door: null,
@@ -269,6 +271,7 @@ describe("storefront analytics instrumentation", () => {
         page={1}
         limit={24}
         filters={{}}
+        returnTo="/products"
       />
     );
     await waitFor(() => expect(mockTrackAnalytics).toHaveBeenCalledWith(
@@ -291,8 +294,8 @@ describe("storefront analytics instrumentation", () => {
       })
     );
 
-    await user.click(screen.getByRole("button", { name: "Open product menu" }));
-    const menu = screen.getByLabelText("Product menu");
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    const menu = screen.getByRole("dialog", { name: "Filters" });
     await user.click(within(menu).getByRole("button", { name: /Boxes/ }));
     expect(mockReplace).toHaveBeenCalledWith("/en/products?type=boxes", {
       scroll: false,
@@ -306,6 +309,7 @@ describe("storefront analytics instrumentation", () => {
         page={1}
         limit={24}
         filters={{ product_type: "boxes" }}
+        returnTo="/products?type=boxes"
       />
     );
     await waitFor(() => expect(mockTrackAnalytics).toHaveBeenCalledWith(
@@ -373,8 +377,6 @@ describe("storefront analytics instrumentation", () => {
       "delivery_selected",
       { delivery_method: "office", delivery_courier: "speedy" }
     );
-    const shippingOption = await screen.findByRole("radio", { name: /speedy/i });
-    fireEvent.click(shippingOption);
 
     fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "test@example.com" } });
     fireEvent.change(screen.getByLabelText(/name/i), { target: { value: "Test Buyer" } });

@@ -2,9 +2,11 @@ import React from "react";
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import enMessages from "@/messages/en.json";
+import bgMessages from "@/messages/bg.json";
 import type { HomeSection, ProductResponse } from "@/lib/types";
 import { getHome, getProducts, getPublicSiteMedia } from "@/lib/api";
-import HomePage from "@/app/[locale]/page";
+import HomePage, { generateMetadata } from "@/app/[locale]/page";
+import { getLocalizedAlternates } from "@/lib/seo";
 
 vi.mock("@/i18n/navigation", () => ({
   Link: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) => (
@@ -27,8 +29,9 @@ vi.mock("@/components/rebrand", () => ({
 }));
 
 vi.mock("next-intl/server", () => ({
-  getTranslations: async ({ namespace }: { namespace: string }) => {
-    const messages = (enMessages as Record<string, unknown>)[namespace] as Record<string, unknown>;
+  getTranslations: async ({ namespace, locale = "en" }: { namespace: string; locale?: string }) => {
+    const catalogue = locale === "bg" ? bgMessages : enMessages;
+    const messages = (catalogue as Record<string, unknown>)[namespace] as Record<string, unknown>;
     return (key: string, values?: Record<string, unknown>) => {
       const resolved = key.split(".").reduce<unknown>((current, part) => {
         if (!current || typeof current !== "object") return undefined;
@@ -92,6 +95,29 @@ function section(overrides: Partial<HomeSection>): HomeSection {
     ...overrides,
   };
 }
+
+describe("homepage metadata", () => {
+  it.each(["en", "bg"] as const)("localizes the page and social metadata for %s", async (locale) => {
+    const messages = locale === "bg" ? bgMessages.home : enMessages.home;
+    const metadata = await generateMetadata({ params: Promise.resolve({ locale }) });
+
+    expect(metadata.title).toEqual({ absolute: messages.metaTitle });
+    expect(metadata.description).toBe(messages.metaDescription);
+    expect(metadata.alternates).toEqual(getLocalizedAlternates(locale, ""));
+    expect(metadata.openGraph).toMatchObject({
+      title: messages.metaTitle,
+      description: messages.metaDescription,
+      locale,
+      alternateLocale: [locale === "en" ? "bg" : "en"],
+      url: getLocalizedAlternates(locale, "").canonical,
+    });
+    expect(metadata.twitter).toMatchObject({
+      card: "summary_large_image",
+      title: messages.metaTitle,
+      description: messages.metaDescription,
+    });
+  });
+});
 
 describe("homepage rebrand", () => {
   beforeEach(() => {

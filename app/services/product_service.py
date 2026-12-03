@@ -496,6 +496,11 @@ def _build_admin_product_filters(
     return conditions, params
 
 
+def _display_name_expression(locale: Locale) -> str:
+    other = "bg" if locale == "en" else "en"
+    return f"COALESCE(NULLIF(p.name_{locale}, ''), NULLIF(p.name_{other}, ''), '')"
+
+
 def list_products(
     *,
     product_type: str | None = None,
@@ -516,15 +521,15 @@ def list_products(
     """
     page, limit = _clamp_pagination(page, limit)
 
-    conditions = ["is_active = 1"]
+    conditions = ["p.is_active = 1"]
     params: list = []
 
     if product_type:
-        conditions.append("product_type_slug = %s")
+        conditions.append("p.product_type_slug = %s")
         params.append(product_type)
 
     if category:
-        conditions.append("category_slug = %s")
+        conditions.append("p.category_slug = %s")
         params.append(category)
 
     if labels:
@@ -533,7 +538,7 @@ def list_products(
         unique_labels = list(dict.fromkeys(labels))
         placeholders = ", ".join("%s" for _ in unique_labels)
         conditions.append(
-            f"id IN (SELECT product_id FROM product_label_assignments "  # noqa: S608
+            f"p.id IN (SELECT product_id FROM product_label_assignments "  # noqa: S608
             f"WHERE label_slug IN ({placeholders}) "
             "GROUP BY product_id HAVING COUNT(DISTINCT label_slug) = %s)"
         )
@@ -541,7 +546,7 @@ def list_products(
         params.append(len(unique_labels))
 
     if in_stock:
-        conditions.append("stock > 0")
+        conditions.append("p.stock > 0")
 
     where_clause = " AND ".join(conditions)
 
@@ -556,27 +561,31 @@ def list_products(
     with get_db() as conn:
         # Get total count
         count_row = conn.execute(
-            f"SELECT COUNT(*) as cnt FROM products WHERE {where_clause}",  # noqa: S608
+            f"SELECT COUNT(*) as cnt FROM products p WHERE {where_clause}",  # noqa: S608
             params,
         ).fetchone()
         total = require_row(count_row)["cnt"]
 
         if price_sort:
             rows = conn.execute(
-                f"SELECT * FROM products WHERE {where_clause}",  # noqa: S608
+                f"SELECT p.* FROM products p WHERE {where_clause}",  # noqa: S608
                 params,
             ).fetchall()
         else:
-            # Non-price sort — order and paginate in SQL as before.
-            name_col = f"name_{locale}"
             sort_map = {
-                "name": f"{name_col} ASC",
-                "newest": "created_at DESC",
+                "name": f"{_display_name_expression(locale)} ASC, p.id ASC",
+                "newest": "p.created_at DESC, p.id ASC",
             }
-            order_by = sort_map.get(sort or "", "created_at DESC")
+            shop_order = (
+                "CASE WHEN pt.is_active = 1 THEN 0 ELSE 1 END, "
+                "CASE WHEN pt.is_active = 1 THEN pt.sort_order END, "
+                "p.product_type_slug ASC, p.created_at DESC, p.id ASC"
+            )
+            order_by = sort_map.get(sort or "", shop_order)
             rows = conn.execute(
-                f"SELECT * FROM products WHERE {where_clause} "  # noqa: S608
-                f"ORDER BY {order_by} LIMIT %s OFFSET %s",
+                "SELECT p.* FROM products p "
+                "LEFT JOIN product_types pt ON pt.slug = p.product_type_slug "
+                f"WHERE {where_clause} ORDER BY {order_by} LIMIT %s OFFSET %s",  # noqa: S608
                 [*params, limit, offset],
             ).fetchall()
 
@@ -590,8 +599,10 @@ def list_products(
 
     if price_sort:
         products.sort(
-            key=lambda p: p["effective_price_cents"],
-            reverse=(sort == "price_desc"),
+            key=lambda p: (
+                -p["effective_price_cents"] if sort == "price_desc" else p["effective_price_cents"],
+                p["id"],
+            ),
         )
         products = products[offset : offset + limit]
 
@@ -1248,9 +1259,9 @@ def search_products(
     locale: Locale = "en",
     sort: str | None = None,
 ) -> list[dict]:
-    """Full-text search on product name and description using FTS5.
+    """Full-text search on product name and description using PostgreSQL search.
 
-    Searches the locale-appropriate FTS index (products_fts_en or products_fts_bg).
+    Searches the locale-appropriate full-text expression.
     Returns active products ranked by relevance with locale-resolved content,
     taxonomy display metadata, and public discount pricing fields. Taxonomy
     filters (product_type, category slug, labels) and in_stock/LIMIT/OFFSET are
@@ -1258,7 +1269,7 @@ def search_products(
 
     When `sort` is an explicit price sort, results are ordered by
     `effective_price_cents` across ALL matches (not just the current page) before
-    pagination; otherwise FTS5 relevance order is preserved.
+    pagination. Name/newest sort in SQL before pagination; otherwise relevance applies.
     """
     if not query or not query.strip():
         return []
@@ -1295,15 +1306,21 @@ def search_products(
                 [*params, sanitized],
             ).fetchall()
         else:
+            sort_map = {
+                "name": f"{_display_name_expression(locale)} ASC, p.id ASC",
+                "newest": "p.created_at DESC, p.id ASC",
+            }
+            order_by = sort_map.get(sort or "", f"{rank_expr} DESC, p.id ASC")
+            order_params = [] if sort in sort_map else [sanitized]
             rows = conn.execute(
                 f"""
                 SELECT p.*
                 FROM products p
                 WHERE {where_clause}
-                ORDER BY {rank_expr} DESC, p.id
+                ORDER BY {order_by}
                 LIMIT %s OFFSET %s
                 """,  # noqa: S608
-                [*params, sanitized, limit, offset],
+                [*params, *order_params, limit, offset],
             ).fetchall()
 
         products = [_resolve_locale_fields(_row_to_dict(r), locale) for r in rows]
@@ -1316,8 +1333,10 @@ def search_products(
 
     if price_sort:
         products.sort(
-            key=lambda p: p["effective_price_cents"],
-            reverse=(sort == "price_desc"),
+            key=lambda p: (
+                -p["effective_price_cents"] if sort == "price_desc" else p["effective_price_cents"],
+                p["id"],
+            ),
         )
         products = products[offset : offset + limit]
 

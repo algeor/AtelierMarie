@@ -101,7 +101,7 @@ describe("CookiesManager", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Cookie controls/ }));
 
-    fireEvent.change(screen.getAllByLabelText("Body")[0]!, {
+    fireEvent.change(screen.getByRole("textbox", { name: "Body (English)" }), {
       target: { value: "First paragraph\n\nSecond paragraph" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save section" }));

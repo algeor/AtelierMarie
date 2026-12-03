@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import { AdminEditorTabs, AdminEditorPanel } from "@/components/admin/AdminEditorTabs";
 import { useSearchParams } from "next/navigation";
 import { AdminMobileTargetSelect } from "@/components/admin/AdminMobileTargetSelect";
 import { AdminTranslationGapButton, MissingBgLabel, isMissingTranslation, type AdminTranslationGap } from "@/components/admin/AdminTranslationGaps";
@@ -45,7 +46,10 @@ function isFaqTab(value: string | null): value is FaqTab {
 
 export function FaqManager() {
   const t = useTranslations("admin.faq");
-  const tCommon = useTranslations("common");
+  const tx = useTranslations("admin.contentFaq");
+  const [busy, setBusy] = useState(false);
+  const mutationRef = useRef(false);
+  const appliedQueryRef = useRef<string | null>(null);
   const searchParams = useSearchParams();
   const [faq, setFaq] = useState<FaqAdminResponse | null>(null);
   const [selectedSectionSlug, setSelectedSectionSlug] = useState<string | null>(null);
@@ -82,6 +86,9 @@ export function FaqManager() {
 
   useEffect(() => {
     if (!faq || faq.sections.length === 0) return;
+    const query = searchParams?.toString() ?? "";
+    if (appliedQueryRef.current === query) return;
+    appliedQueryRef.current = query;
     const requestedSlug = searchParams?.get("section") ?? null;
     const requestedPart = searchParams?.get("part") ?? null;
     const requestedSection = requestedSlug ? faq.sections.find((section) => section.slug === requestedSlug) : null;
@@ -108,7 +115,7 @@ export function FaqManager() {
       setAddingForSection(null);
       setValidation({});
     },
-  }));
+  }, tx));
   const mobileTargetValue = selectedSectionSlug ? `${activeTab}:${selectedSectionSlug}` : "";
   const mobileTargetOptions = (faq?.sections ?? []).flatMap((section) => {
     const group = `${section.icon ? `${section.icon} ` : ""}${section.title_en}`;
@@ -116,20 +123,20 @@ export function FaqManager() {
     return [
       {
         value: `questions:${section.slug}`,
-        label: "Questions",
+        label: tx("questions"),
         group,
-        description: `${published}/${section.items.length} published`,
+        description: tx("publishedCount", { published, total: section.items.length }),
       },
       {
         value: `settings:${section.slug}`,
-        label: "Section settings",
+        label: tx("sectionSettings"),
         group,
         description: section.slug,
       },
     ];
   });
 
-  function showSaved(message = tCommon("saved")) {
+  function showSaved(message: string) {
     if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
     setSaveNotice((current) => ({ id: (current?.id ?? 0) + 1, message }));
     saveNoticeTimerRef.current = setTimeout(() => setSaveNotice(null), 3200);
@@ -151,31 +158,38 @@ export function FaqManager() {
     setValidation({});
   }
 
-  function replaceSection(section: FaqSectionAdminResponse) {
-    setFaq((current) =>
-      current
-        ? {
-            sections: current.sections.map((candidate) =>
-              candidate.slug === section.slug ? section : candidate
-            ),
-          }
-        : current
-    );
+  function replaceSection(updated: FaqSectionAdminResponse, fields: (keyof FaqSectionAdminResponse)[], submitted?: FaqSectionAdminResponse) {
+    setFaq((current) => current ? { sections: current.sections.map((section) => section.slug !== updated.slug ? section : {
+      ...section,
+      ...Object.fromEntries(fields.filter((field) => !submitted || section[field] === submitted[field]).map((field) => [field, updated[field]])),
+    }) } : current);
   }
 
-  function replaceItem(item: FaqItemAdminResponse) {
-    setFaq((current) =>
-      current
-        ? {
-            sections: current.sections.map((section) => ({
-              ...section,
-              items: section.items.map((candidate) =>
-                candidate.id === item.id ? item : candidate
-              ),
-            })),
-          }
-        : current
-    );
+  function replaceItem(updated: FaqItemAdminResponse, fields: (keyof FaqItemAdminResponse)[], submitted?: FaqItemAdminResponse) {
+    setFaq((current) => current ? { sections: current.sections.map((section) => ({ ...section,
+      items: section.items.map((item) => item.id !== updated.id ? item : {
+        ...item,
+        ...Object.fromEntries(fields.filter((field) => !submitted || item[field] === submitted[field]).map((field) => [field, updated[field]])),
+      }),
+    })) } : current);
+  }
+
+  async function run(action: () => Promise<void>, message: string) {
+    if (mutationRef.current) return;
+    mutationRef.current = true;
+    setBusy(true);
+    setError(null);
+    setSaveNotice(null);
+    if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
+    try {
+      await action();
+      showSaved(message);
+    } catch (error) {
+      setError(error instanceof Error && error.message === "partial-order" ? tx("partialOrderError") : t("saveError"));
+    } finally {
+      mutationRef.current = false;
+      setBusy(false);
+    }
   }
 
   function updateItemField(itemId: number, field: keyof Draft, value: string) {
@@ -206,79 +220,41 @@ export function FaqManager() {
   }
 
   async function saveSection(section: FaqSectionAdminResponse) {
-    setError(null);
-    try {
-      replaceSection(
-        await updateFaqSection(section.slug, {
-          title_en: section.title_en,
-          title_bg: section.title_bg || null,
-          icon: section.icon || null,
-          sort_order: section.sort_order,
-        })
-      );
-      showSaved();
-    } catch {
-      setError(t("saveError"));
-    }
+    await run(async () => {
+      const updated = await updateFaqSection(section.slug, {
+        title_en: section.title_en, title_bg: section.title_bg || null, icon: section.icon || null,
+      });
+      replaceSection(updated, ["title_en", "title_bg", "icon"], section);
+    }, tx("sectionSaved"));
   }
 
   async function saveItem(item: FaqItemAdminResponse) {
-    const key = `item-${item.id}`;
-    if (!item.question_en.trim()) {
-      setValidation({ [key]: t("questionEnRequired") });
-      return;
-    }
-    if (!item.answer_en.trim()) {
-      setValidation({ [key]: t("answerEnRequired") });
+    const key = "item-" + item.id;
+    setSaveNotice(null);
+    if (!item.question_en.trim() || !item.answer_en.trim()) {
+      setValidation({ [key]: t(!item.question_en.trim() ? "questionEnRequired" : "answerEnRequired") });
       return;
     }
     setValidation({});
-    setError(null);
-    try {
-      replaceItem(
-        await updateFaqItem(item.id, {
-          question_en: item.question_en,
-          question_bg: item.question_bg || null,
-          answer_en: item.answer_en,
-          answer_bg: item.answer_bg || null,
-          is_published: item.is_published,
-          sort_order: item.sort_order,
-        })
-      );
-      showSaved();
-    } catch {
-      setError(t("saveError"));
-    }
+    await run(async () => {
+      const updated = await updateFaqItem(item.id, {
+        question_en: item.question_en, question_bg: item.question_bg || null,
+        answer_en: item.answer_en, answer_bg: item.answer_bg || null,
+      });
+      replaceItem(updated, ["question_en", "question_bg", "answer_en", "answer_bg"], item);
+    }, tx("itemSaved"));
   }
 
   async function togglePublished(item: FaqItemAdminResponse) {
-    try {
-      replaceItem(await updateFaqItem(item.id, { is_published: !item.is_published }));
-      showSaved();
-    } catch {
-      setError(t("saveError"));
-    }
+    await run(async () => replaceItem(await updateFaqItem(item.id, { is_published: !item.is_published }), ["is_published"]), tx(item.is_published ? "itemHidden" : "itemPublished"));
   }
 
   async function removeItem(itemId: number) {
-    setError(null);
-    try {
+    await run(async () => {
       await deleteFaqItem(itemId);
-      showSaved();
-      setFaq((current) =>
-        current
-          ? {
-              sections: current.sections.map((section) => ({
-                ...section,
-                items: section.items.filter((item) => item.id !== itemId),
-              })),
-            }
-          : current
-      );
-      if (editingItemId === itemId) setEditingItemId(null);
-    } catch {
-      setError(t("saveError"));
-    }
+      setFaq((current) => current ? { sections: current.sections.map((section) => ({ ...section, items: section.items.filter((item) => item.id !== itemId) })) } : current);
+      setEditingItemId((current) => current === itemId ? null : current);
+    }, tx("itemDeleted"));
   }
 
   async function moveItem(section: FaqSectionAdminResponse, itemId: number, delta: -1 | 1) {
@@ -288,12 +264,13 @@ export function FaqManager() {
     const ordered = [...section.items];
     const [item] = ordered.splice(index, 1);
     ordered.splice(nextIndex, 0, item!);
-    try {
-      setFaq(await reorderFaqItems({ section: section.slug, ordered_ids: ordered.map((item) => item.id) }));
-      showSaved();
-    } catch {
-      setError(t("saveError"));
-    }
+    await run(async () => {
+      const response = await reorderFaqItems({ section: section.slug, ordered_ids: ordered.map((item) => item.id) });
+      const order = new Map(response.sections.find((candidate) => candidate.slug === section.slug)?.items.map((item) => [item.id, item.sort_order]) ?? []);
+      setFaq((current) => current ? { sections: current.sections.map((candidate) => candidate.slug !== section.slug ? candidate : {
+        ...candidate, items: candidate.items.map((item) => ({ ...item, sort_order: order.get(item.id) ?? item.sort_order })).sort((a, b) => a.sort_order - b.sort_order),
+      }) } : current);
+    }, tx("orderSaved"));
   }
 
   async function moveSection(slug: string, delta: -1 | 1) {
@@ -304,54 +281,31 @@ export function FaqManager() {
     if (index < 0 || nextIndex < 0 || nextIndex >= ordered.length) return;
     const [section] = ordered.splice(index, 1);
     ordered.splice(nextIndex, 0, section!);
-    setError(null);
-    try {
-      await Promise.all(ordered.map((candidate, sortOrder) => updateFaqSection(candidate.slug, { sort_order: sortOrder })));
-      setFaq({ sections: ordered.map((candidate, sort_order) => ({ ...candidate, sort_order })) });
-      showSaved();
-    } catch {
-      setError(t("saveError"));
-    }
+    await run(async () => {
+      const results = await Promise.allSettled(ordered.map((candidate, sort_order) => updateFaqSection(candidate.slug, { sort_order })));
+      const order = new Map(results.flatMap((result) => result.status === "fulfilled" ? [[result.value.slug, result.value.sort_order] as const] : []));
+      setFaq((current) => current ? { sections: current.sections.map((candidate) => ({ ...candidate, sort_order: order.get(candidate.slug) ?? candidate.sort_order })).sort((a, b) => a.sort_order - b.sort_order || a.slug.localeCompare(b.slug)) } : current);
+      if (results.some((result) => result.status === "rejected")) throw new Error("partial-order");
+    }, tx("orderSaved"));
   }
 
   async function createItem(sectionSlug: string) {
-    const draft = drafts[sectionSlug] ?? EMPTY_DRAFT;
-    const key = `new-${sectionSlug}`;
-    if (!draft.question_en.trim()) {
-      setValidation({ [key]: t("questionEnRequired") });
-      return;
-    }
-    if (!draft.answer_en.trim()) {
-      setValidation({ [key]: t("answerEnRequired") });
+    const submitted = drafts[sectionSlug] ?? EMPTY_DRAFT;
+    const key = "new-" + sectionSlug;
+    setSaveNotice(null);
+    if (!submitted.question_en.trim() || !submitted.answer_en.trim()) {
+      setValidation({ [key]: t(!submitted.question_en.trim() ? "questionEnRequired" : "answerEnRequired") });
       return;
     }
     setValidation({});
-    try {
-      const item = await createFaqItem({
-        section: sectionSlug,
-        question_en: draft.question_en,
-        question_bg: draft.question_bg || null,
-        answer_en: draft.answer_en,
-        answer_bg: draft.answer_bg || null,
-      });
-      setFaq((current) =>
-        current
-          ? {
-              sections: current.sections.map((section) =>
-                section.slug === sectionSlug
-                  ? { ...section, items: [...section.items, item] }
-                  : section
-              ),
-            }
-          : current
-      );
-      setDrafts((current) => ({ ...current, [sectionSlug]: EMPTY_DRAFT }));
-      setAddingForSection(null);
-      setEditingItemId(item.id);
-      showSaved();
-    } catch {
-      setError(t("saveError"));
-    }
+    await run(async () => {
+      const item = await createFaqItem({ section: sectionSlug, question_en: submitted.question_en, question_bg: submitted.question_bg || null, answer_en: submitted.answer_en, answer_bg: submitted.answer_bg || null });
+      setFaq((current) => current ? { sections: current.sections.map((section) => section.slug === sectionSlug ? { ...section, items: [...section.items, item] } : section) } : current);
+      setDrafts((current) => ({ ...current, [sectionSlug]: {
+        ...current[sectionSlug],
+        ...Object.fromEntries((Object.keys(EMPTY_DRAFT) as (keyof Draft)[]).filter((field) => (current[sectionSlug] ?? EMPTY_DRAFT)[field] === submitted[field]).map((field) => [field, ""])),
+      } as Draft }));
+    }, tx("itemCreated"));
   }
 
   if (!faq && !error) return <p className="text-sm text-soft-brown">{t("loading")}</p>;
@@ -361,25 +315,25 @@ export function FaqManager() {
       <header className="rounded-brand border border-admin-border/50 bg-admin-surface p-4 shadow-sm sm:p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="max-w-2xl">
-            <p className="text-xs font-semibold uppercase tracking-wide text-admin-muted">Question workspace</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-admin-muted">{tx("questionWorkspace")}</p>
             <h1 className="mt-1 font-heading text-2xl font-semibold text-charcoal">{t("title")}</h1>
             <p className="mt-1 text-sm leading-6 text-soft-brown">{t("subtitle")}</p>
           </div>
         </div>
         <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <OverviewTile label="Sections" value={String(overview.sections)} detail="categories" />
-          <OverviewTile label="Questions" value={String(overview.items)} detail="total" />
-          <OverviewTile label="Published" value={`${overview.published}/${overview.items}`} detail="visible" />
-          <OverviewTile label="Translation gaps" value={<AdminTranslationGapButton gaps={allTranslationGaps} label="FAQ translation gaps" />} detail="need review" warning={overview.translationGaps > 0} />
+          <OverviewTile label={tx("sections")} value={String(overview.sections)} detail={tx("categories")} />
+          <OverviewTile label={tx("questions")} value={String(overview.items)} detail={tx("total")} />
+          <OverviewTile label={tx("published")} value={`${overview.published}/${overview.items}`} detail={tx("visible")} />
+          <OverviewTile label={tx("translationGaps")} value={<AdminTranslationGapButton gaps={allTranslationGaps} label={tx("faqTranslationGaps")} />} detail={tx("needReview")} warning={overview.translationGaps > 0} />
         </div>
       </header>
 
-      {error && <p className="rounded-brand bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="rounded-brand bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {saveNotice && <SaveConfirmation key={saveNotice.id} message={saveNotice.message} />}
 
       <div className="grid min-w-0 gap-5 xl:grid-cols-[21rem_minmax(0,1fr)]">
         <AdminMobileTargetSelect
-          label="FAQ part"
+          label={tx("faqPart")}
           value={mobileTargetValue}
           onChange={(value) => {
             const [tab, slug] = value.split(":") as [FaqTab | undefined, string | undefined];
@@ -391,8 +345,8 @@ export function FaqManager() {
 
         <aside className="hidden min-w-0 space-y-3 xl:sticky xl:top-24 xl:block xl:self-start">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="font-heading text-xl font-semibold text-charcoal">FAQ sections</h2>
-            <span className="rounded-brand bg-admin-surface px-2 py-1 text-xs font-medium text-soft-brown">{faq?.sections.length ?? 0} total</span>
+            <h2 className="font-heading text-xl font-semibold text-charcoal">{tx("faqSections")}</h2>
+            <span className="rounded-brand bg-admin-surface px-2 py-1 text-xs font-medium text-soft-brown">{faq?.sections.length ?? 0} {tx("total")}</span>
           </div>
           <div className="space-y-2">
             {faq?.sections.map((section, index) => {
@@ -405,9 +359,10 @@ export function FaqManager() {
                   setAddingForSection(null);
                   setValidation({});
                 },
-              });
+              }, tx);
               return (
                 <SectionNavCard
+                  busy={busy}
                   key={section.slug}
                   section={section}
                   index={index}
@@ -433,19 +388,20 @@ export function FaqManager() {
                     {selectedSection.icon ? <span className="text-xl" aria-hidden="true">{selectedSection.icon}</span> : null}
                     <h2 className="min-w-0 break-words font-heading text-2xl font-semibold text-charcoal">{selectedSection.title_en}</h2>
                   </div>
-                  <p className="mt-1 text-sm text-soft-brown">{selectedSection.items.length} question{selectedSection.items.length === 1 ? "" : "s"}</p>
+                  <p className="mt-1 text-sm text-soft-brown">{tx("questionCount", { count: selectedSection.items.length })}</p>
                 </div>
                 <span className="break-words rounded-brand bg-admin-surface-muted px-3 py-2 text-xs text-soft-brown">{selectedSection.slug}</span>
               </div>
-              <div className="mt-4 flex gap-2 overflow-x-auto" role="tablist" aria-label="FAQ editor sections">
-                <TabButton active={activeTab === "questions"} onClick={() => setActiveTab("questions")}>Questions</TabButton>
-                <TabButton active={activeTab === "settings"} onClick={() => setActiveTab("settings")}>Section settings</TabButton>
-              </div>
+              <AdminEditorTabs idPrefix="faq-editor" label={tx("editorTabs")} value={activeTab} onChange={setActiveTab} className="mt-4" tabs={[
+                { value: "questions", label: tx("questions") },
+                { value: "settings", label: tx("sectionSettings") },
+              ]} />
             </div>
 
             <div className="p-4 sm:p-5">
-              {activeTab === "questions" ? (
+              <AdminEditorPanel idPrefix="faq-editor" value="questions" active={activeTab === "questions"}>
                 <QuestionsTab
+                  busy={busy}
                   section={selectedSection}
                   editingItemId={editingItemId}
                   addingForSection={addingForSection}
@@ -470,15 +426,16 @@ export function FaqManager() {
                   onMoveItem={(itemId, delta) => moveItem(selectedSection, itemId, delta)}
                   onCreateItem={() => createItem(selectedSection.slug)}
                 />
-              ) : null}
+              </AdminEditorPanel>
 
-              {activeTab === "settings" ? (
+              <AdminEditorPanel idPrefix="faq-editor" value="settings" active={activeTab === "settings"}>
                 <SettingsTab
+                  busy={busy}
                   section={selectedSection}
                   onSectionChange={updateSectionField}
                   onSaveSection={saveSection}
                 />
-              ) : null}
+              </AdminEditorPanel>
             </div>
           </section>
         ) : null}
@@ -487,7 +444,7 @@ export function FaqManager() {
   );
 }
 
-function QuestionsTab({
+function QuestionsTab({ busy,
   section,
   editingItemId,
   addingForSection,
@@ -504,6 +461,7 @@ function QuestionsTab({
   onMoveItem,
   onCreateItem,
 }: {
+  busy: boolean;
   section: FaqSectionAdminResponse;
   editingItemId: number | null;
   addingForSection: string | null;
@@ -520,14 +478,15 @@ function QuestionsTab({
   onMoveItem: (itemId: number, delta: -1 | 1) => void;
   onCreateItem: () => void;
 }) {
+  const tx = useTranslations("admin.contentFaq");
   const t = useTranslations("admin.faq");
 
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <h3 className="font-heading text-xl font-semibold text-charcoal">Questions</h3>
-          <p className="text-sm text-soft-brown">Open one question to edit its bilingual answer.</p>
+          <h3 className="font-heading text-xl font-semibold text-charcoal">{tx("questions")}</h3>
+          <p className="text-sm text-soft-brown">{tx("openOneQuestionToEditItsBilingualAnswer")}</p>
         </div>
         {addingForSection !== section.slug ? <Button type="button" variant="secondary" onClick={onAddItem}>{t("newItem")}</Button> : null}
       </div>
@@ -545,19 +504,19 @@ function QuestionsTab({
                     <span className="rounded-full bg-admin-surface px-2 py-1 text-xs font-semibold text-soft-brown">{String(index + 1).padStart(2, "0")}</span>
                     <StatusBadge active={item.is_published} activeLabel={t("published")} inactiveLabel={t("hidden")} />
                     <AdminTranslationGapButton
-                      gaps={faqItemTranslationGaps(section.slug, item, { onItemField: () => onEditItem(item.id) })}
-                      label={`${item.question_en || `Question ${index + 1}`} translation gaps`}
+                      gaps={faqItemTranslationGaps(section.slug, item, { onItemField: () => onEditItem(item.id) }, tx)}
+                      label={tx("gapsFor", { name: item.question_en || tx("itemNumber", { number: index + 1 }) })}
                     />
                   </div>
                   <h4 className="mt-2 break-words font-heading text-xl text-charcoal">{item.question_en}</h4>
                   <p className="mt-1 line-clamp-2 text-sm leading-6 text-soft-brown">{item.answer_en}</p>
                 </div>
                 <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
-                  <Button type="button" size="sm" variant="ghost" disabled={index === 0} onClick={() => onMoveItem(item.id, -1)}>{t("moveUp")}</Button>
-                  <Button type="button" size="sm" variant="ghost" disabled={index === section.items.length - 1} onClick={() => onMoveItem(item.id, 1)}>{t("moveDown")}</Button>
-                  <Button type="button" size="sm" variant="secondary" onClick={() => onToggleItem(item)}>{item.is_published ? t("hide") : t("show")}</Button>
-                  <Button type="button" size="sm" variant={editing ? "secondary" : "primary"} onClick={() => onEditItem(editing ? null : item.id)}>{editing ? "Close" : "Edit"}</Button>
-                  <DeleteIconButton label={t("deleteItem")} onClick={() => onDeleteItem(item.id)} />
+                  <Button type="button" size="sm" variant="ghost" disabled={busy || (index === 0)} onClick={() => onMoveItem(item.id, -1)}>{t("moveUp")}</Button>
+                  <Button type="button" size="sm" variant="ghost" disabled={busy || (index === section.items.length - 1)} onClick={() => onMoveItem(item.id, 1)}>{t("moveDown")}</Button>
+                  <Button disabled={busy} type="button" size="sm" variant="secondary" onClick={() => onToggleItem(item)}>{item.is_published ? t("hide") : t("show")}</Button>
+                  <Button type="button" size="sm" variant={editing ? "secondary" : "primary"} onClick={() => onEditItem(editing ? null : item.id)}>{editing ? tx("close") : tx("edit")}</Button>
+                  <DeleteIconButton disabled={busy} label={t("deleteItem")} onClick={() => onDeleteItem(item.id)} />
                 </div>
               </div>
 
@@ -582,7 +541,7 @@ function QuestionsTab({
                   />
                   {validation[`item-${item.id}`] && <p className="text-sm text-red-700">{validation[`item-${item.id}`]}</p>}
                   <div className="sticky bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-brand border border-admin-border/50 bg-admin-surface/95 p-3 shadow-lg backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
-                    <Button type="button" onClick={() => onSaveItem(item)}>{t("saveItem")}</Button>
+                    <Button disabled={busy} type="button" onClick={() => onSaveItem(item)}>{t("saveItem")}</Button>
                   </div>
                 </div>
               ) : null}
@@ -595,20 +554,21 @@ function QuestionsTab({
         <div className="rounded-brand border border-dashed border-muted-gold bg-admin-surface p-4">
           <div className="flex items-center justify-between gap-3">
             <h3 className="font-heading text-lg font-semibold text-charcoal">{t("newItem")}</h3>
-            <Button type="button" variant="ghost" onClick={onCancelAdd}>Cancel</Button>
+            <Button type="button" variant="ghost" onClick={onCancelAdd}>{tx("cancel")}</Button>
           </div>
           <div className="mt-4">
             <EditorFields values={draft} onChange={onChangeDraft} />
           </div>
           {validation[`new-${section.slug}`] && <p className="mt-2 text-sm text-red-700">{validation[`new-${section.slug}`]}</p>}
-          <Button type="button" className="mt-3" onClick={onCreateItem}>{t("createItem")}</Button>
+          <Button disabled={busy} type="button" className="mt-3" onClick={onCreateItem}>{t("createItem")}</Button>
         </div>
       ) : null}
     </div>
   );
 }
 
-function SettingsTab({ section, onSectionChange, onSaveSection }: {
+function SettingsTab({ busy, section, onSectionChange, onSaveSection }: {
+  busy: boolean;
   section: FaqSectionAdminResponse;
   onSectionChange: (slug: string, field: "title_en" | "title_bg" | "icon", value: string) => void;
   onSaveSection: (section: FaqSectionAdminResponse) => void;
@@ -622,13 +582,14 @@ function SettingsTab({ section, onSectionChange, onSaveSection }: {
         <TextInput label={t("icon")} value={section.icon ?? ""} onChange={(value) => onSectionChange(section.slug, "icon", value)} />
       </div>
       <div className="sticky bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-brand border border-admin-border/50 bg-admin-surface/95 p-3 shadow-lg backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
-        <Button type="button" onClick={() => onSaveSection(section)}>{t("saveSection")}</Button>
+        <Button disabled={busy} type="button" onClick={() => onSaveSection(section)}>{t("saveSection")}</Button>
       </div>
     </div>
   );
 }
 
-function SectionNavCard({ section, index, totalSections, selected, activeTab, translationGaps, onSelect, onSelectPart, onMove }: {
+function SectionNavCard({ busy, section, index, totalSections, selected, activeTab, translationGaps, onSelect, onSelectPart, onMove }: {
+  busy: boolean;
   section: FaqSectionAdminResponse;
   index: number;
   totalSections: number;
@@ -639,6 +600,7 @@ function SectionNavCard({ section, index, totalSections, selected, activeTab, tr
   onSelectPart: (tab: FaqTab) => void;
   onMove: (delta: -1 | 1) => void;
 }) {
+  const tx = useTranslations("admin.contentFaq");
   const published = section.items.filter((item) => item.is_published).length;
   return (
     <article className={cn("rounded-brand border bg-admin-surface p-3 transition-colors", selected ? "border-admin-primary shadow-md" : "border-admin-border/45 hover:border-admin-accent")}>
@@ -647,26 +609,26 @@ function SectionNavCard({ section, index, totalSections, selected, activeTab, tr
           <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-admin-surface-muted text-sm font-semibold text-charcoal">{section.icon || "?"}</span>
           <div className="min-w-0 flex-1">
             <h3 className="truncate font-heading text-lg text-charcoal">{section.title_en}</h3>
-            <p className="mt-0.5 text-xs text-soft-brown">{published}/{section.items.length} published</p>
+            <p className="mt-0.5 text-xs text-soft-brown">{tx("publishedCount", { published, total: section.items.length })}</p>
           </div>
         </div>
       </button>
       <div className="mt-3 flex flex-wrap gap-2">
         <span className="rounded-pill border border-champagne-beige bg-warm-ivory px-2 py-1 text-xs font-semibold text-soft-brown">
-          {section.items.length} question{section.items.length === 1 ? "" : "s"}
+          {tx("questionCount", { count: section.items.length })}
         </span>
-        <AdminTranslationGapButton gaps={translationGaps} label={`${section.title_en} translation gaps`} />
+        <AdminTranslationGapButton gaps={translationGaps} label={tx("gapsFor", { name: section.title_en })} />
       </div>
       <div className="mt-3 border-t border-admin-border/35 pt-3">
-        <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-gold">FAQ parts</p>
+        <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-gold">{tx("faqParts")}</p>
         <div className="grid grid-cols-2 gap-2">
-          <NavPartButton active={selected && activeTab === "questions"} onClick={() => onSelectPart("questions")}>Questions</NavPartButton>
-          <NavPartButton active={selected && activeTab === "settings"} onClick={() => onSelectPart("settings")}>Settings</NavPartButton>
+          <NavPartButton active={selected && activeTab === "questions"} onClick={() => onSelectPart("questions")}>{tx("questions")}</NavPartButton>
+          <NavPartButton active={selected && activeTab === "settings"} onClick={() => onSelectPart("settings")}>{tx("settings")}</NavPartButton>
         </div>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <Button type="button" size="sm" variant="secondary" disabled={index === 0} onClick={() => onMove(-1)}>Move up</Button>
-        <Button type="button" size="sm" variant="secondary" disabled={index >= totalSections - 1} onClick={() => onMove(1)}>Move down</Button>
+        <Button type="button" size="sm" variant="secondary" disabled={busy || (index === 0)} onClick={() => onMove(-1)}>{tx("moveUp")}</Button>
+        <Button type="button" size="sm" variant="secondary" disabled={busy || (index >= totalSections - 1)} onClick={() => onMove(1)}>{tx("moveDown")}</Button>
       </div>
     </article>
   );
@@ -702,14 +664,6 @@ function OverviewTile({ label, value, detail, warning = false }: { label: string
   );
 }
 
-function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button type="button" role="tab" aria-selected={active} onClick={onClick} className={cn("min-h-10 whitespace-nowrap rounded-brand px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus focus-visible:ring-offset-2 focus-visible:ring-offset-admin-surface", active ? "bg-charcoal text-white" : "bg-warm-ivory text-soft-brown hover:bg-champagne-beige/50 hover:text-charcoal")}>
-      {children}
-    </button>
-  );
-}
-
 function StatusBadge({ active, activeLabel, inactiveLabel }: { active: boolean; activeLabel: string; inactiveLabel: string }) {
   return (
     <span className={cn("rounded-pill border px-2 py-1 text-xs font-semibold", active ? "border-green-200 bg-green-50 text-green-700" : "border-red-200 bg-red-50 text-red-700")}>
@@ -724,16 +678,17 @@ function EditorFields({ values, fieldIds = {}, missing = {}, onChange }: {
   missing?: Partial<Record<keyof Draft, boolean>>;
   onChange: (field: keyof Draft, value: string) => void;
 }) {
+  const tx = useTranslations("admin.contentFaq");
   const t = useTranslations("admin.faq");
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <div className="space-y-3 rounded-brand border border-champagne-beige bg-admin-surface p-4">
-        <h4 className="text-sm font-semibold uppercase tracking-wide text-muted-gold">English</h4>
+      <div role="group" aria-label={tx("english")} className="space-y-3 rounded-brand border border-champagne-beige bg-admin-surface p-4">
+        <h4 className="text-sm font-semibold uppercase tracking-wide text-muted-gold">{tx("english")}</h4>
         <TextInput label={t("questionEn")} value={values.question_en} onChange={(value) => onChange("question_en", value)} />
         <TextArea label={t("answerEn")} value={values.answer_en} rows={5} onChange={(value) => onChange("answer_en", value)} />
       </div>
-      <div className="space-y-3 rounded-brand border border-champagne-beige bg-admin-surface p-4">
-        <h4 className="text-sm font-semibold uppercase tracking-wide text-muted-gold">Bulgarian</h4>
+      <div role="group" aria-label={tx("bulgarian")} className="space-y-3 rounded-brand border border-champagne-beige bg-admin-surface p-4">
+        <h4 className="text-sm font-semibold uppercase tracking-wide text-muted-gold">{tx("bulgarian")}</h4>
         <TextInput id={fieldIds.question_bg} label={<>{t("questionBg")}<MissingBgLabel show={Boolean(missing.question_bg)} /></>} value={values.question_bg} onChange={(value) => onChange("question_bg", value)} />
         <TextArea id={fieldIds.answer_bg} label={<>{t("answerBg")}<MissingBgLabel show={Boolean(missing.answer_bg)} /></>} value={values.answer_bg} rows={5} onChange={(value) => onChange("answer_bg", value)} />
       </div>
@@ -777,28 +732,28 @@ function sectionTranslationGapCount(section: FaqSectionAdminResponse) {
 function faqSectionTranslationGaps(section: FaqSectionAdminResponse, actions?: {
   onSectionField?: () => void;
   onItemField?: (itemId: number) => void;
-}): AdminTranslationGap[] {
+}, tx?: (key: string, values?: Record<string, string | number>) => string): AdminTranslationGap[] {
   const gaps: AdminTranslationGap[] = [];
   if (isMissingTranslation(section.title_en, section.title_bg)) {
-    gaps.push({ id: `${section.slug}-title-bg`, label: `${section.title_en} > Title BG`, fieldId: faqSectionFieldId(section.slug, "title-bg"), onFix: actions?.onSectionField });
+    gaps.push({ id: `${section.slug}-title-bg`, label: `${section.title_en} > ${tx?.("titleBg") ?? ""}`, fieldId: faqSectionFieldId(section.slug, "title-bg"), onFix: actions?.onSectionField });
   }
   section.items.forEach((item, index) => {
     gaps.push(...faqItemTranslationGaps(section.slug, item, {
       onItemField: () => actions?.onItemField?.(item.id),
-      prefix: `${section.title_en} > ${item.question_en || `Question ${index + 1}`}`,
-    }));
+      prefix: `${section.title_en} > ${item.question_en || (tx?.("itemNumber", { number: index + 1 }) ?? String(index + 1))}`,
+    }, tx));
   });
   return gaps;
 }
 
-function faqItemTranslationGaps(sectionSlug: string, item: FaqItemAdminResponse, options?: { onItemField?: () => void; prefix?: string }): AdminTranslationGap[] {
+function faqItemTranslationGaps(sectionSlug: string, item: FaqItemAdminResponse, options?: { onItemField?: () => void; prefix?: string }, tx?: (key: string, values?: Record<string, string | number>) => string): AdminTranslationGap[] {
   const label = options?.prefix ?? item.question_en;
   const gaps: AdminTranslationGap[] = [];
   if (isMissingTranslation(item.question_en, item.question_bg)) {
-    gaps.push({ id: `${sectionSlug}-item-${item.id}-question-bg`, label: `${label} > Question BG`, fieldId: faqItemFieldId(sectionSlug, item.id, "question-bg"), onFix: options?.onItemField });
+    gaps.push({ id: `${sectionSlug}-item-${item.id}-question-bg`, label: `${label} > ${tx?.("questionBg") ?? ""}`, fieldId: faqItemFieldId(sectionSlug, item.id, "question-bg"), onFix: options?.onItemField });
   }
   if (isMissingTranslation(item.answer_en, item.answer_bg)) {
-    gaps.push({ id: `${sectionSlug}-item-${item.id}-answer-bg`, label: `${label} > Answer BG`, fieldId: faqItemFieldId(sectionSlug, item.id, "answer-bg"), onFix: options?.onItemField });
+    gaps.push({ id: `${sectionSlug}-item-${item.id}-answer-bg`, label: `${label} > ${tx?.("answerBg") ?? ""}`, fieldId: faqItemFieldId(sectionSlug, item.id, "answer-bg"), onFix: options?.onItemField });
   }
   return gaps;
 }

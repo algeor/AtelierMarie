@@ -1,9 +1,11 @@
 import React from "react";
 import { screen, fireEvent, waitFor } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
+import userEvent from "@testing-library/user-event";
 import { renderWithIntl } from "../test-utils";
 
 const mockPush = vi.fn();
+const mockDeliveryMode = { real: false };
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
@@ -60,6 +62,9 @@ vi.mock("@/contexts/AuthContext", () => ({
 vi.mock("@/lib/api", () => ({
   createOrder: vi.fn(),
   getPublicPaymentSettings: vi.fn(),
+  getDeliveryCities: vi.fn().mockResolvedValue(["София"]),
+  getDeliveryPlaces: vi.fn().mockResolvedValue([{ name: "София", region: null, postal_code: "1000" }]),
+  getDeliveryOffices: vi.fn().mockResolvedValue([]),
   calculateShipping: vi.fn().mockResolvedValue({
     quotes: [
       {
@@ -84,9 +89,13 @@ vi.mock("@/lib/api", () => ({
   }),
 }));
 
-vi.mock("@/components/checkout/DeliverySection", () => ({
-  DeliverySection: ({ onChange }: { onChange: (value: unknown) => void }) => {
+vi.mock("@/components/checkout/DeliverySection", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/checkout/DeliverySection")>();
+  return ({
+  DeliverySection: (props: React.ComponentProps<typeof actual.DeliverySection>) => {
+    const { onChange } = props;
     React.useEffect(() => {
+      if (mockDeliveryMode.real) return;
       onChange({
         method: "office",
         office: {
@@ -100,25 +109,25 @@ vi.mock("@/components/checkout/DeliverySection", () => ({
         door: null,
       });
     }, [onChange]);
-    return <div data-testid="delivery-section" />;
+    if (mockDeliveryMode.real) return <actual.DeliverySection {...props} />;
+    return <div data-testid="delivery-section">
+      <button type="button" onClick={() => onChange({ method: "door", door: {
+        courier: "econt", city: "София", postal_code: "1000", street: "Street 1", phone: "+359888123456",
+      } })}>Choose Econt Sofia</button>
+      <button type="button" onClick={() => onChange({ method: "door", door: {
+        courier: "speedy", city: "София", postal_code: "1000", street: "Street 1", phone: "+359888123456",
+      } })}>Choose Speedy Sofia</button>
+      <button type="button" onClick={() => onChange({ method: "door", door: {
+        courier: "speedy", city: "Пловдив", postal_code: "4000", street: "Street 1", phone: "+359888123456",
+      } })}>Choose Plovdiv</button>
+      <button type="button" onClick={() => onChange({ method: "door", door: {
+        courier: "speedy", city: "", postal_code: "", street: "Street 1", phone: "+359888123456",
+      } })}>Clear city</button>
+    </div>;
   },
-  validateDelivery: () => ({
-    valid: true,
-    errors: {},
-    normalized: {
-      method: "office",
-      office: {
-        courier: "speedy",
-        office_id: "SP-1",
-        office_name: "Speedy Office 1",
-        office_type: "office",
-        city: "Sofia",
-        phone: "+359888123456",
-      },
-      door: null,
-    },
-  }),
-}));
+  validateDelivery: actual.validateDelivery,
+  });
+});
 
 vi.mock("next/link", () => ({
   default: ({ children, href }: { children: React.ReactNode; href: string }) => (
@@ -133,7 +142,7 @@ vi.mock("next/image", () => ({
   ),
 }));
 
-import { createOrder, getPublicPaymentSettings } from "@/lib/api";
+import { calculateShipping, createOrder, getPublicPaymentSettings } from "@/lib/api";
 import CheckoutPage from "@/app/[locale]/checkout/page";
 
 const mockedCreateOrder = vi.mocked(createOrder);
@@ -142,6 +151,7 @@ const mockedGetPublicPaymentSettings = vi.mocked(getPublicPaymentSettings);
 describe("Checkout Page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockDeliveryMode.real = false;
     mockedGetPublicPaymentSettings.mockResolvedValue({
       card_payments_enabled: false,
       pay_on_delivery_enabled: true,
@@ -160,6 +170,7 @@ describe("Checkout Page", () => {
     ];
     mockCartState.unavailable_items = [];
     mockCartState.item_count = 1;
+    mockCartState.total_cents = 2000;
   });
 
   it("redirects to /products when cart is empty", () => {
@@ -220,7 +231,9 @@ describe("Checkout Page", () => {
     });
     expect(screen.getAllByText("€20.00").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("Shipping")).toBeInTheDocument();
-    expect(screen.getByText("Calculated at delivery step")).toBeInTheDocument();
+    expect(screen.getByText("€4.00")).toBeInTheDocument();
+    expect(screen.getByText("€24.00")).toBeInTheDocument();
+    expect(calculateShipping).not.toHaveBeenCalled();
   });
 
   it("renders the order summary before the submit action", async () => {
@@ -290,6 +303,107 @@ describe("Checkout Page", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    [4599, 5000, false],
+    [4600, 5000, false],
+    [4601, 5000, true],
+    [4999, 5000, true],
+    [5000, 5000, false],
+    [2000, 2300, true],
+  ])("checks COD against subtotal %i plus shipping and configured cap %i", async (subtotal, limit, disabled) => {
+    mockCartState.total_cents = subtotal;
+    mockedGetPublicPaymentSettings.mockResolvedValue({
+      card_payments_enabled: true,
+      pay_on_delivery_enabled: true,
+      pay_on_delivery_max_cents: limit,
+      bank_transfer_enabled: false,
+      available_payment_methods: ["cod", "card"],
+    });
+    renderWithIntl(<CheckoutPage />);
+    const cod = await screen.findByRole("radio", { name: "Cash on delivery" });
+    if (disabled) {
+      expect(cod).toBeDisabled();
+      expect(cod).not.toBeChecked();
+      expect(screen.getByRole("radio", { name: "Card (pay online)" })).not.toBeChecked();
+      expect(cod).toHaveAccessibleDescription(/including delivery/i);
+    } else {
+      expect(cod).toBeEnabled();
+      expect(cod).toBeChecked();
+    }
+  });
+
+  it("requires an explicit payment choice after delivery makes COD ineligible", async () => {
+    mockCartState.total_cents = 4500;
+    mockedGetPublicPaymentSettings.mockResolvedValue({
+      card_payments_enabled: true,
+      pay_on_delivery_enabled: true,
+      pay_on_delivery_max_cents: 5000,
+      bank_transfer_enabled: false,
+      available_payment_methods: ["cod", "card"],
+    });
+    renderWithIntl(<CheckoutPage />);
+    const cod = await screen.findByRole("radio", { name: "Cash on delivery" });
+    expect(cod).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Choose Plovdiv" }));
+    expect(cod).toBeDisabled();
+    expect(cod).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: "Card (pay online)" })).not.toBeChecked();
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "test@example.com" } });
+    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: "Test Buyer" } });
+    fireEvent.click(screen.getByRole("button", { name: "Place Order" }));
+    expect(mockedCreateOrder).not.toHaveBeenCalled();
+    expect(await screen.findByText("Please select an available payment method.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Choose Speedy Sofia" }));
+    expect(cod).toBeEnabled();
+    expect(cod).not.toBeChecked();
+    fireEvent.click(cod);
+    expect(cod).toBeChecked();
+    expect(screen.queryByText("Please select an available payment method.")).not.toBeInTheDocument();
+  });
+
+  it("focuses the summary and links to reachable delivery errors, updating them on correction", async () => {
+    mockDeliveryMode.real = true;
+    const scrollIntoView = vi.fn();
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const user = userEvent.setup();
+      renderWithIntl(<CheckoutPage />);
+      await user.type(screen.getByLabelText(/email/i), "test@example.com");
+      await user.type(screen.getByLabelText(/name/i), "Test Buyer");
+      await user.click(screen.getByRole("button", { name: "Place Order" }));
+      expect(screen.getByRole("heading", { name: "Please correct the following errors" }).parentElement).toHaveFocus();
+      await user.click(screen.getByRole("link", { name: "Delivery method: Please select a delivery method" }));
+      expect(document.getElementById("delivery-method-group")).toHaveFocus();
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "instant" });
+      await user.click(screen.getByRole("radio", { name: "Door delivery" }));
+      expect(screen.queryByText("Please select a delivery method")).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Courier: Please select a courier" })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Place Order" }));
+      await user.click(screen.getByRole("link", { name: "Courier: Please select a courier" }));
+      expect(document.getElementById("delivery-courier-group")).toHaveFocus();
+      await user.click(screen.getByRole("radio", { name: "Speedy" }));
+      await user.click(screen.getByRole("button", { name: "Place Order" }));
+      const city = screen.getByRole("combobox", { name: "City *" });
+      await user.click(screen.getByRole("link", { name: "City: City is required" }));
+      expect(city).toHaveFocus();
+      expect(city).toHaveAccessibleDescription("City is required");
+      await user.type(city, "Соф");
+      await screen.findByRole("option", { name: "София" });
+      await user.keyboard("{ArrowDown}{Enter}");
+      expect(screen.queryByText("City is required")).not.toBeInTheDocument();
+      expect(screen.queryByText("Postal code is required")).not.toBeInTheDocument();
+      await user.type(screen.getByLabelText("Street and number *"), "Street 1");
+      const phone = screen.getByLabelText("Phone for courier *");
+      expect(phone).toHaveAccessibleDescription("Phone number is required");
+      await user.type(phone, "+359888123456");
+      expect(phone).not.toHaveAttribute("aria-invalid");
+      expect(screen.queryByText("Phone number is required")).not.toBeInTheDocument();
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    }
+  });
+
   it("successful submission calls createOrder and navigates", async () => {
     mockedCreateOrder.mockResolvedValue({
       id: "order-abc",
@@ -325,9 +439,6 @@ describe("Checkout Page", () => {
     fireEvent.change(nameInput, { target: { value: "Test Buyer" } });
 
     await waitFor(() => {
-      expect(screen.getByRole("radio", { name: /speedy/i })).toBeChecked();
-    });
-    await waitFor(() => {
       expect(screen.getByRole("radio", { name: "Cash on delivery" })).toBeChecked();
     });
 
@@ -340,6 +451,10 @@ describe("Checkout Page", () => {
           customer_email: "test@example.com",
           customer_name: "Test Buyer",
           payment_method: "cod",
+          shipping_cents: 400,
+          shipping_price_source: "fixed",
+          shipping_is_fallback: false,
+          shipping_quoted_at: null,
         })
       );
     });
@@ -389,9 +504,6 @@ describe("Checkout Page", () => {
     fireEvent.change(screen.getByLabelText(/name/i), { target: { value: "Test Buyer" } });
 
     await waitFor(() => {
-      expect(screen.getByRole("radio", { name: /speedy/i })).toBeChecked();
-    });
-    await waitFor(() => {
       expect(screen.getByRole("radio", { name: "Card (pay online)" })).toBeChecked();
     });
 
@@ -403,4 +515,48 @@ describe("Checkout Page", () => {
       );
     });
   });
+  it.each([
+    ["Choose Speedy Sofia", 400, "€24.00"],
+    ["Choose Plovdiv", 600, "€26.00"],
+  ])("submits the current fee immediately after %s", async (choice, cents, total) => {
+    mockedCreateOrder.mockRejectedValue(new Error("Local test failure"));
+    renderWithIntl(<CheckoutPage />);
+    await screen.findByRole("radio", { name: "Cash on delivery" });
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "test@example.com" } });
+    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: "Test Buyer" } });
+    fireEvent.click(screen.getByRole("button", { name: "Choose Econt Sofia" }));
+    fireEvent.click(screen.getByRole("button", { name: choice }));
+    expect(screen.getByText(total)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Place Order" }));
+    expect(mockedCreateOrder).toHaveBeenCalledWith(expect.objectContaining({ shipping_cents: cents, shipping_price_source: "fixed" }));
+    expect(calculateShipping).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Place Order" })).toBeEnabled());
+  });
+
+  it("clearing a destination immediately makes shipping pending and blocks submission", async () => {
+    renderWithIntl(<CheckoutPage />);
+    await screen.findByRole("radio", { name: "Cash on delivery" });
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "test@example.com" } });
+    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: "Test Buyer" } });
+    fireEvent.click(screen.getByRole("button", { name: "Clear city" }));
+    expect(screen.queryByText("€4.00")).not.toBeInTheDocument();
+    expect(screen.getByText("Select a delivery destination")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Place Order" }));
+    expect(mockedCreateOrder).not.toHaveBeenCalled();
+  });
+
+  it("updates immediately when the cart crosses the free-shipping threshold in either direction", () => {
+    const { rerender } = renderWithIntl(<CheckoutPage />);
+    expect(screen.getByText("€4.00")).toBeInTheDocument();
+    mockCartState.total_cents = 5000;
+    rerender(<CheckoutPage />);
+    expect(screen.queryByText("€4.00")).not.toBeInTheDocument();
+    expect(screen.getByText("Free", { exact: true })).toBeInTheDocument();
+    mockCartState.total_cents = 4999;
+    rerender(<CheckoutPage />);
+    expect(screen.getByText("€4.00")).toBeInTheDocument();
+    expect(screen.getByText("€53.99")).toBeInTheDocument();
+    expect(calculateShipping).not.toHaveBeenCalled();
+  });
+
 });

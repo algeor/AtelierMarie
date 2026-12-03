@@ -101,8 +101,9 @@ PaymentStatus = Literal["pending", "paid", "cod_pending", "failed", "refunded"]
 FREE_SHIPPING_THRESHOLD_CENTS = 5000  # €50
 # Flat last-resort price when a courier calculate API times out or errors.
 FALLBACK_SHIPPING_CENTS = 500  # €5
-# Fixed in-house delivery price when no courier delivery methods are available.
-INTERNAL_DELIVERY_CENTS = 350  # €3.50
+# Fixed customer rates for every delivery method; courier charges are separate.
+SOFIA_SHIPPING_CENTS = 400  # €4
+STANDARD_SHIPPING_CENTS = 600  # €6
 # Packaging buffer added to summed product weights before calling couriers.
 PACKAGING_WEIGHT_GRAMS = 200
 # Upper bound for a client-submitted shipping_cents at checkout (range check,
@@ -111,9 +112,8 @@ SHIPPING_CENTS_MAX = 3000  # €30
 # Per-courier timeout budget for a single calculate call.
 COURIER_TIMEOUT_SECONDS = 3
 
-# Price provenance: how a shipping quote's price was derived. "table" is
-# reserved for the Phase B shaped-snapshot fallback (not produced in Phase A).
-ShippingPriceSource = Literal["live", "table", "flat"]
+# New customer prices use "fixed". Retain historical courier/fallback sources.
+ShippingPriceSource = Literal["live", "table", "flat", "fixed"]
 
 # ---------------------------------------------------------------------------
 # Email notifications (design Decision 19 — single canonical event vocabulary)

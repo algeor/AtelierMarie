@@ -38,6 +38,8 @@ vi.mock("@/contexts/AuthContext", () => ({
     error: null,
     login: vi.fn(),
     logout: vi.fn(),
+    isLoggingOut: false,
+    logoutError: null,
     loginComplete: vi.fn(),
   }),
 }));
@@ -207,9 +209,13 @@ describe("ContactForm translation rendering", () => {
 
   it("renders Bulgarian validation errors", async () => {
     renderWithLocale(<ContactForm />, "bg", bgMessages);
+    const name = screen.getByLabelText("Име *");
+    // JSDOM does not implement the browser's field-group scrolling.
+    (name.parentElement as HTMLElement).scrollIntoView = vi.fn();
     fireEvent.click(screen.getByRole("button", { name: /изпрати съобщение/i }));
     expect(await screen.findByText("Името е задължително")).toBeInTheDocument();
     expect(screen.getByText("Имейлът е задължителен")).toBeInTheDocument();
     expect(screen.getByText("Съобщението е задължително")).toBeInTheDocument();
+    expect(name).toHaveFocus();
   });
 });

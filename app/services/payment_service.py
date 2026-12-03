@@ -255,6 +255,10 @@ class InvalidRetryTokenError(PaymentServiceError):
     """Raised when a retry request does not present the order return token."""
 
 
+class PaymentInProgressError(PaymentServiceError):
+    """Another request is currently preparing this order's payment."""
+
+
 class StripeRefundActionError(PaymentServiceError):
     """Raised when an admin Stripe refund action is invalid or provider creation fails."""
 
@@ -275,7 +279,7 @@ def _create_stripe_checkout_session(
     cancel_url: str,
     stripe_secret_key: str,
 ) -> object:
-    """Create the provider-side Stripe Checkout Session.
+    """Retrieve or idempotently create the provider-side Stripe Checkout Session.
 
     This helper intentionally does no database work so async callers can run only
     the blocking provider call in a worker thread and persist on the owning DB
@@ -284,7 +288,10 @@ def _create_stripe_checkout_session(
     import stripe  # local import — isolates the Stripe dependency
 
     stripe.api_key = stripe_secret_key
+    if order["stripe_checkout_session_id"]:
+        return stripe.checkout.Session.retrieve(order["stripe_checkout_session_id"])
     return stripe.checkout.Session.create(
+        idempotency_key=f"checkout:{order['id']}",
         mode="payment",
         line_items=[
             {
@@ -307,15 +314,58 @@ def _create_stripe_checkout_session(
     )
 
 
+def guard_checkout_session(conn: DbConnection, order_id: str) -> None:
+    """Serialize payment preparation without blocking the async event loop.
+
+    The transaction lock is released by the caller's commit/rollback. No order
+    row is locked while waiting for Stripe, so webhooks can still update it.
+    """
+    row = conn.execute(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0)) AS acquired",
+        (f"stripe-checkout:{order_id}",),
+    ).fetchone()
+    if not row or not row["acquired"]:
+        raise PaymentInProgressError("Payment is already being prepared.")
+
+
+def _checkout_order(conn: DbConnection, order_id: str) -> OrderData:
+    order = _fetch_order_with_items(conn, order_id)
+    if order is None:
+        raise OrderNotFoundError(order_id)
+    if order["payment_status"] == "paid":
+        raise PaymentAlreadyPaidError(order_id)
+    if (
+        order["payment_method"] != "card"
+        or order["status"] == "cancelled"
+        or order["payment_status"] not in ("pending", "failed")
+        or not _reservation_is_active(order["reserved_until"])
+    ):
+        raise InvalidRetryStateError(order_id, order["payment_status"])
+    return order
+
+
 def _persist_checkout_session(
     conn: DbConnection,
     order: OrderData,
     session: object,
 ) -> str:
-    conn.execute(
-        "UPDATE orders SET stripe_checkout_session_id = %s WHERE id = %s",
-        (getattr(session, "id"), order["id"]),
-    )
+    # An idempotent create can return a session that has since completed.
+    if getattr(session, "status", None) != "open" or not getattr(session, "url", None):
+        raise InvalidRetryStateError(order["id"], str(getattr(session, "status", "unknown")))
+    row = conn.execute(
+        """
+        UPDATE orders
+        SET stripe_checkout_session_id = %s, payment_status = 'pending', updated_at = %s
+        WHERE id = %s AND payment_method = 'card' AND payment_status IN ('pending', 'failed')
+          AND status <> 'cancelled' AND reserved_until > clock_timestamp()
+        RETURNING id
+        """,
+        (getattr(session, "id"), _now_str(), order["id"]),
+    ).fetchone()
+    if not row:
+        # A webhook or cancellation may have won while we awaited the provider.
+        _checkout_order(conn, order["id"])
+        raise InvalidRetryStateError(order["id"], "reservation_expired")
     _upsert_stripe_payment_row(
         conn,
         order,
@@ -339,6 +389,8 @@ def create_checkout_session(
     Returns the Stripe-hosted checkout URL. Wraps all stripe.StripeError into
     StripeSessionError.
     """
+    guard_checkout_session(conn, order["id"])
+    order = _checkout_order(conn, order["id"])
     try:
         session = _create_stripe_checkout_session(
             order,
@@ -347,9 +399,14 @@ def create_checkout_session(
             stripe_secret_key,
         )
     except Exception as exc:
-        raise StripeSessionError(f"Failed to create Stripe session: {exc}") from exc
+        raise StripeSessionError("Could not start payment. Please try again.") from exc
 
-    return _persist_checkout_session(conn, order, session)
+    try:
+        return _persist_checkout_session(conn, order, session)
+    except (PaymentAlreadyPaidError, InvalidRetryStateError, OrderNotFoundError):
+        if not order["stripe_checkout_session_id"] and getattr(session, "status", None) == "open":
+            expire_checkout_session(str(getattr(session, "id")), stripe_secret_key)
+        raise
 
 
 async def create_checkout_session_async(
@@ -364,6 +421,8 @@ async def create_checkout_session_async(
     Only the blocking Stripe SDK call is offloaded. DB writes stay on the
     connection owner thread because the connection is not shared across threads.
     """
+    guard_checkout_session(conn, order["id"])
+    order = _checkout_order(conn, order["id"])
     try:
         session = await asyncio.to_thread(
             _create_stripe_checkout_session,
@@ -373,9 +432,16 @@ async def create_checkout_session_async(
             stripe_secret_key,
         )
     except Exception as exc:
-        raise StripeSessionError(f"Failed to create Stripe session: {exc}") from exc
+        raise StripeSessionError("Could not start payment. Please try again.") from exc
 
-    return _persist_checkout_session(conn, order, session)
+    try:
+        return _persist_checkout_session(conn, order, session)
+    except (PaymentAlreadyPaidError, InvalidRetryStateError, OrderNotFoundError):
+        if not order["stripe_checkout_session_id"] and getattr(session, "status", None) == "open":
+            await asyncio.to_thread(
+                expire_checkout_session, str(getattr(session, "id")), stripe_secret_key
+            )
+        raise
 
 
 def create_retry_checkout_session(
@@ -386,14 +452,7 @@ def create_retry_checkout_session(
     stripe_secret_key: str,
 ) -> str:
     """Create a retry Checkout Session and mark failed orders pending again."""
-    url = create_checkout_session(conn, order, success_url, cancel_url, stripe_secret_key)
-    if order["payment_status"] == "failed":
-        conn.execute(
-            "UPDATE orders SET payment_status = 'pending', updated_at = %s WHERE id = %s",
-            (_now_str(), order["id"]),
-        )
-        order["payment_status"] = "pending"
-    return url
+    return create_checkout_session(conn, order, success_url, cancel_url, stripe_secret_key)
 
 
 async def create_retry_checkout_session_async(
@@ -404,16 +463,9 @@ async def create_retry_checkout_session_async(
     stripe_secret_key: str,
 ) -> str:
     """Async version of create_retry_checkout_session for FastAPI routes."""
-    url = await create_checkout_session_async(
+    return await create_checkout_session_async(
         conn, order, success_url, cancel_url, stripe_secret_key
     )
-    if order["payment_status"] == "failed":
-        conn.execute(
-            "UPDATE orders SET payment_status = 'pending', updated_at = %s WHERE id = %s",
-            (_now_str(), order["id"]),
-        )
-        order["payment_status"] = "pending"
-    return url
 
 
 def _stripe_object_value(obj: object, key: str) -> object | None:
@@ -707,16 +759,13 @@ def create_retry_session(
     cancel_url: str,
     stripe_secret_key: str,
 ) -> str:
-    """Create a fresh Checkout Session for an existing card order whose previous session expired.
+    """Recover the Checkout Session for an eligible existing card order.
 
     Raises PaymentAlreadyPaidError if the order is already paid.
     Raises InvalidRetryStateError if payment_status is not 'pending' or 'failed'.
     Raises OrderNotFoundError if the order doesn't exist.
     """
-    order, existing_url = prepare_retry_session(conn, order_id, payment_return_token)
-    if existing_url:
-        return existing_url
-
+    order, _ = prepare_retry_session(conn, order_id, payment_return_token)
     return create_retry_checkout_session(conn, order, success_url, cancel_url, stripe_secret_key)
 
 
@@ -725,11 +774,11 @@ def prepare_retry_session(
     order_id: str,
     payment_return_token: str,
 ) -> tuple[OrderData, str | None]:
-    """Validate a card retry request and return any reusable Checkout URL.
+    """Validate and serialize a card retry request before provider access.
 
-    This performs only local checks. Routes can call it before consuming the
-    Stripe-session creation rate limit, so bad tokens and existing reusable URLs
-    do not burn the customer's fresh-session budget.
+    The cached URL is informational: the provider session must still be checked
+    before returning it. Bad tokens and existing sessions do not consume the
+    customer's session-creation budget. The caller owns the transaction.
     """
     row = conn.execute(
         """
@@ -756,16 +805,9 @@ def prepare_retry_session(
     if not _reservation_is_active(row["reserved_until"]):
         raise InvalidRetryStateError(order_id, row["payment_status"])
 
-    order = _fetch_order_with_items(conn, order_id)
-    if order is None:
-        raise OrderNotFoundError(order_id)
-
-    if order["payment_status"] == "pending":
-        existing_url = _stored_checkout_url(conn, order_id)
-        if existing_url:
-            return order, existing_url
-
-    return order, None
+    guard_checkout_session(conn, order_id)
+    order = _checkout_order(conn, order_id)
+    return order, _stored_checkout_url(conn, order_id)
 
 
 def construct_stripe_webhook_event(

@@ -9,10 +9,11 @@ type AdminFieldLabelProps = {
   extra?: ReactNode;
   htmlFor?: string;
   info?: string;
+  infoLabel?: string;
   className?: string;
 };
 
-export function AdminFieldLabel({ children, extra, htmlFor, info, className }: AdminFieldLabelProps) {
+export function AdminFieldLabel({ children, extra, htmlFor, info, infoLabel, className }: AdminFieldLabelProps) {
   const labelClass = cn("block text-sm font-medium text-soft-brown", className);
 
   return (
@@ -24,7 +25,7 @@ export function AdminFieldLabel({ children, extra, htmlFor, info, className }: A
       ) : (
         <span className={labelClass}>{children}</span>
       )}
-      {info && <AdminInfoPopover content={info} />}
+      {info && <AdminInfoPopover content={info} fieldLabel={infoLabel ?? (typeof children === "string" ? children : undefined)} />}
       {extra}
     </div>
   );

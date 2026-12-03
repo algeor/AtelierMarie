@@ -10,8 +10,10 @@ interface LoginButtonProps {
 
 export function LoginButton({ className }: LoginButtonProps) {
   const t = useTranslations("auth");
-  const { login } = useAuth();
+  const { login, isLoading, isAuthenticated } = useAuth();
   const hasCustomClassName = Boolean(className);
+
+  if (isLoading || isAuthenticated) return null;
 
   return (
     <button

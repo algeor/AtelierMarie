@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 interface UseFocusTrapOptions {
   /** Whether the trap is engaged. Toggling this drives focus save/restore. */
@@ -56,6 +56,7 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>({
     if (!active) return;
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        event.preventDefault();
         onClose?.();
         return;
       }
@@ -64,11 +65,14 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>({
       if (!container) return;
       const focusable = [
         ...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-      ];
+      ].filter((element) => !element.closest("[inert], [hidden]") && getComputedStyle(element).display !== "none");
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (!first || !last) return;
-      if (event.shiftKey && document.activeElement === first) {
+      if (!container.contains(document.activeElement)) {
+        event.preventDefault();
+        first.focus();
+      } else if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
@@ -83,9 +87,10 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>({
   // Body scroll lock.
   useEffect(() => {
     if (!active || !lockScroll) return;
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = "";
+      document.body.style.overflow = previousOverflow;
     };
   }, [active, lockScroll]);
 

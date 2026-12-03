@@ -229,7 +229,7 @@ describe("AdminSpeedyPage", () => {
     const user = userEvent.setup();
 
     renderWithIntl(<AdminSpeedyPage />);
-    await user.click(await screen.findByRole("checkbox"));
+    await user.click(await screen.findByRole("checkbox", { name: "Select shipment 63689182611 for order AM-0002" }));
     await user.click(screen.getByRole("button", { name: "Check details" }));
 
     expect(await screen.findByText("2026-08-02T14:00:00+03:00")).toBeInTheDocument();

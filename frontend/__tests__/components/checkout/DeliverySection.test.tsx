@@ -2,20 +2,22 @@
  * DeliverySection — courier door-delivery place picker.
  *
  * Focus: the served-place typeahead that autofills a read-only
- * postcode so ambiguous same-named towns (three "Садово") price live instead
- * of degrading to the flat fallback. Uses the real message files + next-intl
+ * postcode so ambiguous same-named towns (three "Садово") can be addressed
+ * correctly. Uses the real message files + next-intl
  * so the picker's labels/placeholders render exactly as in production.
  */
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { NextIntlClientProvider } from "next-intl";
+import userEvent from "@testing-library/user-event";
 import enMessages from "@/messages/en.json";
 import type { CityPlace, DeliverySettingsResponse } from "@/lib/types";
 
 const getDeliveryPlaces = vi.fn();
+const getDeliveryCities = vi.fn();
 
 vi.mock("@/lib/api", () => ({
-  getDeliveryCities: vi.fn(async () => []),
+  getDeliveryCities: (...args: unknown[]) => getDeliveryCities(...args),
   getDeliveryConfig: vi.fn(async () => ({
     econt: {
       office_locator_enabled: false,
@@ -84,6 +86,74 @@ describe("DeliverySection — courier door place picker", () => {
   beforeEach(() => {
     getDeliveryPlaces.mockReset();
     getDeliveryPlaces.mockResolvedValue(SADOVO_PLACES);
+    getDeliveryCities.mockReset();
+    getDeliveryCities.mockResolvedValue(["София", "Софрониево"]);
+  });
+
+  it("keeps door suggestions and input focus stable during keyboard selection", async () => {
+    const user = userEvent.setup();
+    const onChange = renderSection(ECONT_DOOR);
+    const city = screen.getByRole("combobox", { name: "City *" });
+    await user.type(city, "Садо");
+    await screen.findByRole("option", { name: "Садово — Пловдив" });
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(city).toHaveFocus();
+    expect(city).toHaveAttribute("aria-expanded", "true");
+    const selected = screen.getByRole("option", { name: "Садово — Благоевград" });
+    expect(selected).toHaveAttribute("aria-selected", "true");
+    expect(city).toHaveAttribute("aria-activedescendant", selected.id);
+    await user.keyboard("{Enter}");
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      door: expect.objectContaining({ city: "Садово", postal_code: "2922" }),
+    }));
+    expect(city).toHaveFocus();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("supports office city arrows and Escape, with normal Tab exit", async () => {
+    const user = userEvent.setup();
+    renderSection({ method: "office", office: { courier: "speedy" } as DeliveryInfo["office"] });
+    const city = screen.getByRole("combobox", { name: "City *" });
+    await user.type(city, "Соф");
+    await screen.findByRole("option", { name: "София" });
+    await user.keyboard("{ArrowUp}");
+    expect(screen.getByRole("option", { name: "Софрониево" })).toHaveAttribute("aria-selected", "true");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(city).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(city).toHaveAttribute("aria-expanded", "false");
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(city).toHaveValue("София");
+    await user.clear(city);
+    await user.type(city, "Соф");
+    await screen.findByRole("listbox");
+    await user.tab();
+    expect(city).not.toHaveFocus();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("selects a city with the pointer without moving focus into the suggestions", async () => {
+    const user = userEvent.setup();
+    const onChange = renderSection(SPEEDY_DOOR);
+    const city = screen.getByRole("combobox", { name: "City *" });
+    await user.type(city, "Садо");
+    await user.click(await screen.findByRole("option", { name: "Садово — Пловдив" }));
+    expect(city).toHaveFocus();
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      door: expect.objectContaining({ city: "Садово", postal_code: "4122" }),
+    }));
+  });
+
+  it("invalidates the submitted city and postcode as soon as a confirmed city is edited", () => {
+    const onChange = renderSection({ method: "door", door: {
+      courier: "econt", city: "София", postal_code: "1000", street: "Street 1", phone: "+359888123456",
+    } });
+    onChange.mockClear();
+    fireEvent.change(screen.getByLabelText("City *"), { target: { value: "Пло" } });
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      door: expect.objectContaining({ city: "", postal_code: "" }),
+    }));
   });
 
   it("shows ambiguous same-named places as distinct 'name — region' rows", async () => {
@@ -252,7 +322,7 @@ describe("DeliverySection — courier door place picker", () => {
     const onChange = renderSection({}, vi.fn(), ALL_COURIERS_DISABLED);
 
     expect(
-      screen.getByText(/Delivery will be handled by Atelier Marie for €3.50/),
+      screen.getByText(/Atelier Marie will deliver for €4 in Sofia or €6 elsewhere/),
     ).toBeInTheDocument();
     await waitFor(() =>
       expect(onChange).toHaveBeenCalledWith(

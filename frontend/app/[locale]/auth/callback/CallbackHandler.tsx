@@ -2,15 +2,16 @@
 
 import { useEffect, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useAuth } from "@/contexts/AuthContext";
 import { getCurrentUser } from "@/lib/api";
-import { validateRedirectPath } from "@/lib/validateRedirectPath";
+import { callbackReturnPath } from "@/lib/authReturnPath";
 
 type CallbackState = "loading" | "error" | "cancelled";
 
 export function CallbackHandler() {
   const t = useTranslations("auth");
+  const locale = useLocale();
   const searchParams = useSearchParams();
   const router = useRouter();
   const { login, loginComplete } = useAuth();
@@ -26,6 +27,7 @@ export function CallbackHandler() {
     }
 
     let cancelled = false;
+    setState("loading");
 
     async function handleCallback() {
       try {
@@ -39,11 +41,9 @@ export function CallbackHandler() {
 
         loginComplete(user);
 
-        // Determine redirect path: query param first, sessionStorage fallback, then /
         const redirectParam = searchParams.get("redirect_to");
         const storedPath = sessionStorage.getItem("auth_redirect_to");
-        const rawPath = redirectParam || storedPath || "/";
-        const targetPath = validateRedirectPath(rawPath);
+        const targetPath = callbackReturnPath(redirectParam, storedPath, locale);
 
         // Clear sessionStorage immediately
         sessionStorage.removeItem("auth_redirect_to");
@@ -60,7 +60,7 @@ export function CallbackHandler() {
     return () => {
       cancelled = true;
     };
-  }, [searchParams, router, loginComplete]);
+  }, [searchParams, router, loginComplete, locale]);
 
   if (state === "error" || state === "cancelled") {
     const isCancelled = state === "cancelled";

@@ -9,8 +9,7 @@
  *   - OfficePicker: city search + filtered office list
  *   - DoorAddressForm: structured address fields
  *
- * Shipping price (calculate API, courier comparison, free-shipping threshold) is
- * intentionally out of scope — added by the sibling `shipping-pricing` change.
+ * The checkout page derives fixed shipping from the selected destination.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -303,7 +302,11 @@ function DeliveryMethodSelector({
       <div
         className="grid gap-3 sm:grid-cols-2"
         role="radiogroup"
+        id="delivery-method-group"
+        tabIndex={-1}
         aria-label={t("label")}
+        aria-invalid={error ? "true" : undefined}
+        aria-describedby={error ? "delivery-method-error" : undefined}
       >
         {methods.map((m) => (
           <label
@@ -318,6 +321,9 @@ function DeliveryMethodSelector({
             <input
               type="radio"
               name="delivery-method"
+              data-delivery-error-control
+              aria-invalid={error ? "true" : undefined}
+              aria-describedby={error ? "delivery-method-error" : undefined}
               value={m}
               checked={value === m}
               onChange={() => onChange(m)}
@@ -328,7 +334,7 @@ function DeliveryMethodSelector({
         ))}
       </div>
       {error && (
-        <p className="mt-1.5 text-sm text-error" role="alert">
+        <p id="delivery-method-error" className="mt-1.5 text-sm text-error">
           {error}
         </p>
       )}
@@ -361,7 +367,11 @@ function CourierPicker({
       <div
         className="grid gap-3 sm:grid-cols-2"
         role="radiogroup"
+        id="delivery-courier-group"
+        tabIndex={-1}
         aria-label={t("label")}
+        aria-invalid={error ? "true" : undefined}
+        aria-describedby={error ? "delivery-courier-error" : undefined}
       >
         {couriers.map((c) => (
           <label
@@ -377,6 +387,9 @@ function CourierPicker({
               <input
                 type="radio"
                 name="delivery-courier"
+                data-delivery-error-control
+                aria-invalid={error ? "true" : undefined}
+                aria-describedby={error ? "delivery-courier-error" : undefined}
                 value={c}
                 checked={value === c}
                 onChange={() => onChange(c)}
@@ -388,7 +401,7 @@ function CourierPicker({
         ))}
       </div>
       {error && (
-        <p className="mt-1.5 text-sm text-error" role="alert">
+        <p id="delivery-courier-error" className="mt-1.5 text-sm text-error">
           {error}
         </p>
       )}
@@ -485,6 +498,7 @@ function OfficePicker({
   const [city, setCity] = useState("");
   const [citySuggestions, setCitySuggestions] = useState<string[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
   const [offices, setOffices] = useState<OfficeResponse[]>([]);
   const [officeFilter, setOfficeFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState<OfficeType | "all">("all");
@@ -496,6 +510,14 @@ function OfficePicker({
   );
   const showLocator =
     courier === "econt" && locatorConfig.enabled && !locatorUnavailable;
+  const suggestionsOpen = showSuggestions && citySuggestions.length > 0;
+
+  useEffect(() => {
+    if (suggestionsOpen && activeSuggestion >= 0) {
+      document.getElementById(`delivery-office-city-option-${activeSuggestion}`)
+        ?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [activeSuggestion, suggestionsOpen]);
 
   useEffect(() => {
     if (courier !== "econt") return;
@@ -532,7 +554,10 @@ function OfficePicker({
     const t = setTimeout(async () => {
       try {
         const results = await getDeliveryCities(courier, city, locale);
-        if (!cancelled) setCitySuggestions(results.slice(0, 10));
+        if (!cancelled) {
+          setCitySuggestions(results.slice(0, 10));
+          setActiveSuggestion(-1);
+        }
       } catch {
         if (!cancelled) setCitySuggestions([]);
       }
@@ -589,7 +614,7 @@ function OfficePicker({
   // If an office is selected, show the confirmation card
   if (selectedOffice) {
     return (
-      <div className="editorial-note-panel mb-6 rounded-brand p-4">
+      <div id="delivery-office-group" tabIndex={-1} aria-label={t("selected")} aria-describedby={error ? "delivery-office-error" : undefined} className="editorial-note-panel mb-6 rounded-brand p-4">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-medium uppercase tracking-wide text-muted">
@@ -613,6 +638,9 @@ function OfficePicker({
           </div>
           <button
             type="button"
+            data-delivery-error-control
+            aria-invalid={error ? "true" : undefined}
+            aria-describedby={error ? "delivery-office-error" : undefined}
             onClick={() => {
               onSelect({ ...selectedOffice, id: "" }); // Signals a clear; parent will handle
             }}
@@ -621,12 +649,25 @@ function OfficePicker({
             {t("change")}
           </button>
         </div>
+        {error && (
+          <p id="delivery-office-error" className="mt-2 text-sm text-error">
+            {error}
+          </p>
+        )}
       </div>
     );
   }
 
   return (
-    <div className="mb-6">
+    <div
+      className="mb-6"
+      id="delivery-office-group"
+      aria-label={t("selected")}
+      tabIndex={-1}
+      data-delivery-error-control={showLocator ? true : undefined}
+      aria-invalid={error ? "true" : undefined}
+      aria-describedby={error ? "delivery-office-error" : undefined}
+    >
       {showLocator ? (
         <EcontOfficeLocator
           city={confirmedCity ?? city}
@@ -640,31 +681,64 @@ function OfficePicker({
             <p className="mb-3 text-sm text-muted">{t("locatorUnavailable")}</p>
           )}
           {/* City input with typeahead */}
-          <label className="mb-1.5 block text-sm font-medium text-muted">
+          <label htmlFor="delivery-office-city" className="mb-1.5 block text-sm font-medium text-muted">
             {t("cityLabel")} <span className="text-error">*</span>
           </label>
           <div className="relative mb-4">
             <input
+              id="delivery-office-city"
               type="text"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={suggestionsOpen}
+              aria-controls={suggestionsOpen ? "delivery-office-city-options" : undefined}
+              aria-activedescendant={suggestionsOpen && activeSuggestion >= 0
+                ? `delivery-office-city-option-${activeSuggestion}` : undefined}
+              data-delivery-error-control
+              aria-invalid={error ? "true" : undefined}
+              aria-describedby={error ? "delivery-office-error" : undefined}
               value={city}
               onChange={(e) => {
                 setCity(e.target.value);
+                setCitySuggestions([]);
                 setConfirmedCity(null);
                 setShowSuggestions(true);
+                setActiveSuggestion(-1);
               }}
               onFocus={() => setShowSuggestions(true)}
-              onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
+              onBlur={() => { setShowSuggestions(false); setActiveSuggestion(-1); }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  setShowSuggestions(false);
+                  setActiveSuggestion(-1);
+                } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                  event.preventDefault();
+                  setShowSuggestions(true);
+                  setActiveSuggestion((current) => citySuggestions.length === 0 ? -1
+                    : event.key === "ArrowDown" ? (current + 1) % citySuggestions.length
+                    : (current <= 0 ? citySuggestions.length - 1 : current - 1));
+                } else if (event.key === "Enter" && suggestionsOpen && activeSuggestion >= 0) {
+                  event.preventDefault();
+                  confirmCity(citySuggestions[activeSuggestion]!);
+                }
+              }}
               placeholder={t("cityPlaceholder")}
               className="w-full rounded-brand border border-border/35 bg-surface/60 px-4 py-3 text-text focus:outline-none focus:ring-2 focus:ring-focus"
             />
-            {showSuggestions && citySuggestions.length > 0 && (
-              <ul className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-brand border border-border/35 bg-surface/60 shadow-lg">
-                {citySuggestions.map((c) => (
-                  <li key={c}>
+            {suggestionsOpen && (
+              <ul id="delivery-office-city-options" role="listbox" aria-label={t("cityLabel")} className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-brand border border-border/35 bg-surface shadow-lg">
+                {citySuggestions.map((c, index) => (
+                  <li key={c} role="none">
                     <button
+                      id={`delivery-office-city-option-${index}`}
                       type="button"
+                      role="option"
+                      tabIndex={-1}
+                      aria-selected={activeSuggestion === index}
+                      onMouseDown={(event) => event.preventDefault()}
                       onClick={() => confirmCity(c)}
-                      className="block w-full px-4 py-2 text-left text-sm text-text hover:bg-surface/55"
+                      className={cn("block w-full px-4 py-2 text-left text-sm text-text hover:bg-primary/10", activeSuggestion === index && "bg-primary/10")}
                     >
                       {c}
                     </button>
@@ -740,7 +814,7 @@ function OfficePicker({
       )}
 
       {error && (
-        <p className="mt-2 text-sm text-error" role="alert">
+        <p id="delivery-office-error" className="mt-2 text-sm text-error">
           {error}
         </p>
       )}
@@ -787,6 +861,7 @@ function DoorAddressForm({
         </label>
         <input
           id={inputId}
+          data-delivery-error-control
           type="text"
           value={(value[fieldKey] as string | null | undefined) ?? ""}
           onChange={(e) => onChange({ [fieldKey]: e.target.value })}
@@ -810,7 +885,7 @@ function DoorAddressForm({
           )}
         />
         {err && (
-          <p id={errorId} className="mt-1 text-sm text-error" role="alert">
+          <p id={errorId} className="mt-1 text-sm text-error">
             {err}
           </p>
         )}
@@ -828,6 +903,7 @@ function DoorAddressForm({
         onSelect={(place) =>
           onChange({ city: place.name, postal_code: place.postal_code ?? "" })
         }
+        onClear={() => onChange({ city: "", postal_code: "" })}
         onPostalCodeChange={(postal_code) => onChange({ postal_code })}
         error={errors.city}
         postalCodeError={errors.postalCode}
@@ -876,6 +952,7 @@ function InternalAddressForm({
         </label>
         <input
           id={inputId}
+          data-delivery-error-control
           type="text"
           value={(value[fieldKey] as string | null | undefined) ?? ""}
           onChange={(e) => onChange({ [fieldKey]: e.target.value })}
@@ -897,7 +974,7 @@ function InternalAddressForm({
           )}
         />
         {err && (
-          <p id={errorId} className="mt-1 text-sm text-error" role="alert">
+          <p id={errorId} className="mt-1 text-sm text-error">
             {err}
           </p>
         )}
@@ -926,6 +1003,7 @@ interface DoorPlaceFieldProps {
   city: string;
   postalCode: string;
   onSelect: (place: CityPlace) => void;
+  onClear: () => void;
   onPostalCodeChange: (postalCode: string) => void;
   error?: string;
   postalCodeError?: string;
@@ -941,6 +1019,7 @@ function DoorPlaceField({
   city,
   postalCode,
   onSelect,
+  onClear,
   onPostalCodeChange,
   error,
   postalCodeError,
@@ -949,8 +1028,17 @@ function DoorPlaceField({
   const [query, setQuery] = useState(city);
   const [suggestions, setSuggestions] = useState<CityPlace[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
   const [confirmed, setConfirmed] = useState<string | null>(city || null);
   const [postalCodeLocked, setPostalCodeLocked] = useState(Boolean(postalCode));
+  const suggestionsOpen = showSuggestions && suggestions.length > 0;
+
+  useEffect(() => {
+    if (suggestionsOpen && activeSuggestion >= 0) {
+      document.getElementById(`delivery-door-city-option-${activeSuggestion}`)
+        ?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [activeSuggestion, suggestionsOpen]);
 
   useEffect(() => {
     if (query.length < 1 || confirmed === query) {
@@ -961,7 +1049,10 @@ function DoorPlaceField({
     const timer = setTimeout(async () => {
       try {
         const results = await getDeliveryPlaces(courier, query, locale);
-        if (!cancelled) setSuggestions(results.slice(0, 10));
+        if (!cancelled) {
+          setSuggestions(results.slice(0, 10));
+          setActiveSuggestion(-1);
+        }
       } catch {
         if (!cancelled) setSuggestions([]);
       }
@@ -993,15 +1084,41 @@ function DoorPlaceField({
           <input
             id="delivery-door-city"
             type="text"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={suggestionsOpen}
+            aria-controls={suggestionsOpen ? "delivery-door-city-options" : undefined}
+            aria-activedescendant={suggestionsOpen && activeSuggestion >= 0
+              ? `delivery-door-city-option-${activeSuggestion}` : undefined}
+            data-delivery-error-control
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
+              setSuggestions([]);
               setConfirmed(null);
               setPostalCodeLocked(false);
+              onClear();
               setShowSuggestions(true);
+              setActiveSuggestion(-1);
             }}
             onFocus={() => setShowSuggestions(true)}
-            onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
+            onBlur={() => { setShowSuggestions(false); setActiveSuggestion(-1); }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                setShowSuggestions(false);
+                setActiveSuggestion(-1);
+              } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                setShowSuggestions(true);
+                setActiveSuggestion((current) => suggestions.length === 0 ? -1
+                  : event.key === "ArrowDown" ? (current + 1) % suggestions.length
+                  : (current <= 0 ? suggestions.length - 1 : current - 1));
+              } else if (event.key === "Enter" && suggestionsOpen && activeSuggestion >= 0) {
+                event.preventDefault();
+                confirmPlace(suggestions[activeSuggestion]!);
+              }
+            }}
             placeholder={t("cityPlaceholder")}
             maxLength={100}
             aria-invalid={error ? "true" : undefined}
@@ -1011,14 +1128,19 @@ function DoorPlaceField({
               error ? "border-error" : "border-border/35",
             )}
           />
-          {showSuggestions && suggestions.length > 0 && (
-            <ul className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-brand border border-border/35 bg-surface/60 shadow-lg">
-              {suggestions.map((place) => (
-                <li key={`${place.name}-${place.postal_code}`}>
+          {suggestionsOpen && (
+            <ul id="delivery-door-city-options" role="listbox" aria-label={t("cityLabel")} className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-brand border border-border/35 bg-surface shadow-lg">
+              {suggestions.map((place, index) => (
+                <li key={`${place.name}-${place.region}-${place.postal_code}`} role="none">
                   <button
+                    id={`delivery-door-city-option-${index}`}
                     type="button"
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={activeSuggestion === index}
+                    onMouseDown={(event) => event.preventDefault()}
                     onClick={() => confirmPlace(place)}
-                    className="block w-full px-4 py-2 text-left text-sm text-text hover:bg-surface/55"
+                    className={cn("block w-full px-4 py-2 text-left text-sm text-text hover:bg-primary/10", activeSuggestion === index && "bg-primary/10")}
                   >
                     {place.region
                       ? `${place.name} — ${place.region}`
@@ -1033,7 +1155,7 @@ function DoorPlaceField({
           <p
             id="delivery-door-city-error"
             className="mt-1 text-sm text-error"
-            role="alert"
+
           >
             {error}
           </p>
@@ -1048,6 +1170,7 @@ function DoorPlaceField({
         </label>
         <input
           id="delivery-door-postal-code"
+          data-delivery-error-control
           type="text"
           value={postalCode}
           readOnly={postalCodeLocked}
@@ -1067,7 +1190,7 @@ function DoorPlaceField({
           <p
             id="delivery-door-postal-code-error"
             className="mt-1 text-sm text-error"
-            role="alert"
+
           >
             {postalCodeError}
           </p>
@@ -1089,22 +1212,25 @@ function PhoneField({ value, onChange, error }: PhoneFieldProps) {
   const t = useTranslations("checkout.delivery");
   return (
     <div className="mb-6">
-      <label className="mb-1.5 block text-sm font-medium text-muted">
+      <label htmlFor="delivery-phone" className="mb-1.5 block text-sm font-medium text-muted">
         {t("phoneLabel")} <span className="text-error">*</span>
       </label>
       <input
+        id="delivery-phone"
+        data-delivery-error-control
         type="tel"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={t("phonePlaceholder")}
         aria-invalid={error ? "true" : undefined}
+        aria-describedby={error ? "delivery-phone-error" : undefined}
         className={cn(
           "w-full rounded-brand border bg-surface/60 px-4 py-3 text-text focus:outline-none focus:ring-2 focus:ring-focus",
           error ? "border-error" : "border-border/35",
         )}
       />
       {error && (
-        <p className="mt-1 text-sm text-error" role="alert">
+        <p id="delivery-phone-error" className="mt-1 text-sm text-error">
           {error}
         </p>
       )}
@@ -1422,7 +1548,7 @@ export function validateDelivery(
     if (!o?.courier) {
       errors.courier = t("checkout.delivery.courier.required");
     }
-    if (!o?.office_id) {
+    if (!o?.office_id || !o?.city?.trim()) {
       errors.office = t("checkout.delivery.office.required");
     } else if (o.courier === "econt" && !o.office_code) {
       errors.office = t("checkout.delivery.office.econtOfficeCodeRequired");

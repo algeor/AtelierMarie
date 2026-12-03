@@ -77,13 +77,15 @@ function sectionDraft(section: TermsSectionAdminResponse): SectionDraft {
 
 export function TermsManager() {
   const t = useTranslations("admin.terms");
-  const tCommon = useTranslations("common");
   const searchParams = useSearchParams();
   const [terms, setTerms] = useState<TermsAdminResponse | null>(null);
   const [selectedTarget, setSelectedTarget] = useState<Target>("page");
   const [drafts, setDrafts] = useState<Record<string, SectionDraft>>({});
   const [error, setError] = useState<string | null>(null);
   const [saveNotice, setSaveNotice] = useState<{ id: number; message: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const appliedTargetRef = useRef<string | null>(null);
   const saveNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -111,7 +113,9 @@ export function TermsManager() {
   useEffect(() => {
     if (!terms) return;
     const requestedTarget = searchParams?.get("target") ?? null;
-    if (requestedTarget && (requestedTarget === "page" || terms.sections.some((section) => section.slug === requestedTarget))) {
+    if (!requestedTarget) appliedTargetRef.current = null;
+    if (requestedTarget && appliedTargetRef.current !== requestedTarget && (requestedTarget === "page" || terms.sections.some((section) => section.slug === requestedTarget))) {
+      appliedTargetRef.current = requestedTarget;
       setSelectedTarget(requestedTarget);
       return;
     }
@@ -130,8 +134,8 @@ export function TermsManager() {
     {
       value: "page",
       label: t("pageSection"),
-      group: "Page",
-      description: "SEO, hero, policy links, and navigation labels",
+      group: t("workspacePage"),
+      description: t("workspaceSummary"),
     },
     ...terms.sections.map((section) => {
       const draft = drafts[section.slug] ?? sectionDraft(section);
@@ -140,13 +144,13 @@ export function TermsManager() {
       return {
         value: section.slug,
         label: section.title_en,
-        group: "Terms sections",
-        description: `${paragraphs} paragraph${paragraphs === 1 ? "" : "s"}${formLines > 0 ? ` · ${formLines} form line${formLines === 1 ? "" : "s"}` : ""}`,
+        group: t("workspaceSectionGroup"),
+        description: t("workspaceParagraphCount", { count: paragraphs }) + (formLines > 0 ? " · " + t("workspaceFormLineCount", { count: formLines }) : ""),
       };
     }),
   ] : [];
 
-  function showSaved(message = tCommon("saved")) {
+  function showSaved(message: string) {
     if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
     setSaveNotice((current) => ({ id: (current?.id ?? 0) + 1, message }));
     saveNoticeTimerRef.current = setTimeout(() => setSaveNotice(null), 3200);
@@ -175,7 +179,11 @@ export function TermsManager() {
   }
 
   async function savePage() {
-    if (!terms) return;
+    if (!terms || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setSaveNotice(null);
+    if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
     setError(null);
     try {
       const page = await updateTermsPage({
@@ -204,14 +212,22 @@ export function TermsManager() {
         back_to_top_en: terms.page.back_to_top_en,
         back_to_top_bg: terms.page.back_to_top_bg || null,
       });
-      setTerms((current) => (current ? { ...current, page } : current));
-      showSaved();
+      setTerms((current) => (current ? { ...current, page: reconcileSaved(current.page, terms.page, page) } : current));
+      showSaved(t("pageSaved"));
     } catch {
       setError(t("saveError"));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
   async function saveSection(section: TermsSectionAdminResponse) {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setSaveNotice(null);
+    if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
     const draft = drafts[section.slug] ?? sectionDraft(section);
     setError(null);
     try {
@@ -233,14 +249,17 @@ export function TermsManager() {
         current
           ? {
               ...current,
-              sections: current.sections.map((candidate) => candidate.slug === updated.slug ? updated : candidate),
+              sections: current.sections.map((candidate) => candidate.slug === updated.slug ? reconcileSaved(candidate, section, updated) : candidate),
             }
           : current
       );
-      setDrafts((current) => ({ ...current, [updated.slug]: sectionDraft(updated) }));
-      showSaved();
+      setDrafts((current) => ({ ...current, [updated.slug]: reconcileSaved(current[updated.slug] ?? draft, draft, sectionDraft(updated)) }));
+      showSaved(t("sectionSaved", { title: section.title_en }));
     } catch {
       setError(t("saveError"));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
@@ -250,25 +269,25 @@ export function TermsManager() {
     <div className="min-w-0 space-y-5">
       <header className="rounded-brand border border-admin-border/50 bg-admin-surface p-4 shadow-sm sm:p-5">
         <div className="max-w-2xl">
-          <p className="text-xs font-semibold uppercase tracking-wide text-admin-muted">Legal copy workspace</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-admin-muted">{t("workspaceLegal")}</p>
           <h1 className="mt-1 font-heading text-2xl font-semibold text-charcoal">{t("title")}</h1>
           <p className="mt-1 text-sm leading-6 text-soft-brown">{t("subtitle")}</p>
         </div>
         <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <OverviewTile label="Sections" value={String(overview.sections)} detail="legal blocks" />
-          <OverviewTile label="Paragraphs" value={String(overview.paragraphs)} detail="public copy" />
-          <OverviewTile label="Form lines" value={String(overview.formLines)} detail="withdrawal form" />
-          <OverviewTile label="Translation gaps" value={<AdminTranslationGapButton gaps={allTranslationGaps} label="Terms translation gaps" />} detail="need review" warning={overview.translationGaps > 0} />
+          <OverviewTile label={t("workspaceSections")} value={String(overview.sections)} detail={t("workspaceBlocks")} />
+          <OverviewTile label={t("workspaceParagraphs")} value={String(overview.paragraphs)} detail={t("workspacePublicCopy")} />
+          <OverviewTile label={t("workspaceFormLines")} value={String(overview.formLines)} detail={t("workspaceWithdrawal")} />
+          <OverviewTile label={t("workspaceGaps")} value={<AdminTranslationGapButton gaps={allTranslationGaps.map((gap) => localizeGap(gap, t))} label={t("workspaceAllGaps")} />} detail={t("workspaceReview")} warning={overview.translationGaps > 0} />
         </div>
       </header>
 
-      {error && <p className="rounded-brand bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="rounded-brand bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {saveNotice && <SaveConfirmation key={saveNotice.id} message={saveNotice.message} />}
 
       {terms ? (
         <div className="grid min-w-0 gap-5 xl:grid-cols-[21rem_minmax(0,1fr)]">
           <AdminMobileTargetSelect
-            label="Edit target"
+            label={t("workspaceEditTarget")}
             value={selectedTarget}
             onChange={(value) => setSelectedTarget(value)}
             options={mobileTargetOptions}
@@ -276,24 +295,24 @@ export function TermsManager() {
 
           <aside className="hidden min-w-0 space-y-3 xl:sticky xl:top-24 xl:block xl:self-start">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="font-heading text-xl font-semibold text-charcoal">Edit target</h2>
-              <span className="rounded-brand bg-admin-surface px-2 py-1 text-xs font-medium text-soft-brown">{terms.sections.length + 1} total</span>
+              <h2 className="font-heading text-xl font-semibold text-charcoal">{t("workspaceEditTarget")}</h2>
+              <span className="rounded-brand bg-admin-surface px-2 py-1 text-xs font-medium text-soft-brown">{t("workspaceTotal", { count: terms.sections.length + 1 })}</span>
             </div>
             <div className="space-y-4">
               <div className="space-y-2">
-                <MenuGroupLabel>Page</MenuGroupLabel>
+                <MenuGroupLabel>{t("workspacePage")}</MenuGroupLabel>
                 <TargetCard
                   title={t("pageSection")}
                   detail={terms.page.title_en}
                   selected={selectedTarget === "page"}
-                  countLabel="SEO, hero, links"
+                  countLabel={t("workspacePageCount")}
                   gaps={termsPageTranslationGaps(terms.page, () => setSelectedTarget("page"))}
                   onSelect={() => setSelectedTarget("page")}
                 />
               </div>
 
               <div className="space-y-2">
-                <MenuGroupLabel>Terms sections</MenuGroupLabel>
+                <MenuGroupLabel>{t("workspaceSectionGroup")}</MenuGroupLabel>
                 {terms.sections.map((section) => {
                   const draft = drafts[section.slug] ?? sectionDraft(section);
                   const paragraphs = splitParagraphs(draft.body_en).length;
@@ -304,7 +323,7 @@ export function TermsManager() {
                       title={section.title_en}
                       detail={section.slug}
                       selected={selectedTarget === section.slug}
-                      countLabel={`${paragraphs} paragraph${paragraphs === 1 ? "" : "s"}${formLines > 0 ? ` · ${formLines} form line${formLines === 1 ? "" : "s"}` : ""}`}
+                      countLabel={t("workspaceParagraphCount", { count: paragraphs }) + (formLines > 0 ? " · " + t("workspaceFormLineCount", { count: formLines }) : "")}
                       gaps={termsSectionTranslationGaps(section, draft, () => setSelectedTarget(section.slug))}
                       onSelect={() => setSelectedTarget(section.slug)}
                     />
@@ -316,9 +335,10 @@ export function TermsManager() {
 
           <section className="min-w-0 overflow-hidden rounded-brand border border-admin-border/50 bg-admin-surface shadow-sm">
             {selectedTarget === "page" ? (
-              <PageEditor page={terms.page} onChange={updatePageField} onSave={savePage} />
+              <PageEditor saving={saving} page={terms.page} onChange={updatePageField} onSave={savePage} />
             ) : selectedSection ? (
               <SectionEditor
+                saving={saving}
                 section={selectedSection}
                 draft={drafts[selectedSection.slug] ?? sectionDraft(selectedSection)}
                 onSectionChange={(field, value) => updateSectionField(selectedSection.slug, field, value)}
@@ -333,11 +353,11 @@ export function TermsManager() {
   );
 }
 
-function PageEditor({ page, onChange, onSave }: { page: TermsPageAdminResponse; onChange: (field: PageField, value: string) => void; onSave: () => void }) {
+function PageEditor({ page, onChange, onSave, saving }: { saving: boolean; page: TermsPageAdminResponse; onChange: (field: PageField, value: string) => void; onSave: () => void }) {
   const t = useTranslations("admin.terms");
   return (
     <div>
-      <EditorHeader title={t("pageSection")} detail="SEO, hero, related policy links, and page navigation labels." />
+      <EditorHeader title={t("pageSection")} detail={t("workspacePageDetails")} />
       <div className="space-y-5 p-4 sm:p-5">
         <div className="grid min-w-0 gap-5 lg:grid-cols-2">
           <LanguagePanel title={t("english")}>
@@ -348,14 +368,15 @@ function PageEditor({ page, onChange, onSave }: { page: TermsPageAdminResponse; 
           </LanguagePanel>
         </div>
         <StickyActions>
-          <Button type="button" onClick={onSave}>{t("savePage")}</Button>
+          <Button type="button" disabled={saving} onClick={onSave}>{t("savePage")}</Button>
         </StickyActions>
       </div>
     </div>
   );
 }
 
-function SectionEditor({ section, draft, onSectionChange, onDraftChange, onSave }: {
+function SectionEditor({ section, draft, onSectionChange, onDraftChange, onSave, saving }: {
+  saving: boolean;
   section: TermsSectionAdminResponse;
   draft: SectionDraft;
   onSectionChange: (field: SectionTextField, value: string) => void;
@@ -365,7 +386,7 @@ function SectionEditor({ section, draft, onSectionChange, onDraftChange, onSave 
   const t = useTranslations("admin.terms");
   return (
     <div>
-      <EditorHeader title={section.title_en} detail={`${section.slug} · ${section.body_en.length} paragraph${section.body_en.length === 1 ? "" : "s"}`} />
+      <EditorHeader title={section.title_en} detail={section.slug + " · " + t("workspaceParagraphCount", { count: section.body_en.length })} />
       <div className="space-y-5 p-4 sm:p-5">
         <div className="grid min-w-0 gap-5 lg:grid-cols-2">
           <LanguagePanel title={t("english")}>
@@ -376,7 +397,7 @@ function SectionEditor({ section, draft, onSectionChange, onDraftChange, onSave 
           </LanguagePanel>
         </div>
         <StickyActions>
-          <Button type="button" onClick={onSave}>{t("saveSection")}</Button>
+          <Button type="button" disabled={saving} onClick={onSave}>{t("saveSection")}</Button>
         </StickyActions>
       </div>
     </div>
@@ -400,6 +421,7 @@ function TargetCard({ title, detail, selected, countLabel, gaps, onSelect }: {
   gaps: AdminTranslationGap[];
   onSelect: () => void;
 }) {
+  const t = useTranslations("admin.terms");
   return (
     <article className={cn("rounded-brand border bg-admin-surface p-3 transition-colors", selected ? "border-admin-primary shadow-md" : "border-admin-border/45 hover:border-admin-accent")}>
       <button type="button" onClick={onSelect} className="block w-full min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus focus-visible:ring-offset-2 focus-visible:ring-offset-admin-surface" aria-current={selected ? "true" : undefined}>
@@ -408,7 +430,7 @@ function TargetCard({ title, detail, selected, countLabel, gaps, onSelect }: {
       </button>
       <div className="mt-3 flex flex-wrap gap-2">
         <span className="rounded-pill border border-champagne-beige bg-warm-ivory px-2 py-1 text-xs font-semibold text-soft-brown">{countLabel}</span>
-        <AdminTranslationGapButton gaps={gaps} label={`${title} translation gaps`} />
+        <AdminTranslationGapButton gaps={gaps.map((gap) => localizeGap(gap, t))} label={t("workspaceTargetGaps", { title })} />
       </div>
     </article>
   );
@@ -440,7 +462,7 @@ function StickyActions({ children }: { children: ReactNode }) {
 
 function LanguagePanel({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="min-w-0 space-y-4 rounded-brand border border-champagne-beige bg-warm-ivory p-4">
+    <div role="group" aria-label={title} className="min-w-0 space-y-4 rounded-brand border border-champagne-beige bg-warm-ivory p-4">
       <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-gold">{title}</h3>
       {children}
     </div>
@@ -451,8 +473,8 @@ function PageFields({ page, suffix, onChange }: { page: TermsPageAdminResponse; 
   const t = useTranslations("admin.terms");
   const field = (name: string) => `${name}_${suffix}` as PageField;
   const gapProps = (name: string, label: string, en: string | null | undefined, bg: string | null | undefined) => suffix === "bg"
-    ? { id: termsPageFieldId(name), label: <>{label}<MissingBgLabel show={isMissingTranslation(en, bg)} /></> }
-    : { label };
+    ? { id: termsPageFieldId(name), label: <>{label} ({t("bulgarian")})<MissingBgLabel show={isMissingTranslation(en, bg)} /></> }
+    : { label: label + " (" + t("english") + ")" };
   return (
     <div className="space-y-3">
       <TextInput {...gapProps("meta-title", t("metaTitle"), page.meta_title_en, page.meta_title_bg)} value={String(page[field("meta_title")] ?? "")} onChange={(value) => onChange(field("meta_title"), value)} />
@@ -486,8 +508,8 @@ function SectionFields({ section, draft, suffix, onSectionChange, onDraftChange 
   const bodyField = `body_${suffix}` as keyof SectionDraft;
   const modelLinesField = `model_form_lines_${suffix}` as keyof SectionDraft;
   const gapProps = (name: string, label: string, en: string | null | undefined, bg: string | null | undefined) => suffix === "bg"
-    ? { id: termsSectionFieldId(section.slug, name), label: <>{label}<MissingBgLabel show={isMissingTranslation(en, bg)} /></> }
-    : { label };
+    ? { id: termsSectionFieldId(section.slug, name), label: <>{label} ({t("bulgarian")})<MissingBgLabel show={isMissingTranslation(en, bg)} /></> }
+    : { label: label + " (" + t("english") + ")" };
 
   return (
     <div className="space-y-3">
@@ -578,4 +600,42 @@ function termsPageFieldId(name: string) {
 
 function termsSectionFieldId(slug: string, name: string) {
   return `terms-${slug}-${name}-bg`;
+}
+
+// Compare raw values before paragraph/null normalization to retain edits made during saving.
+function reconcileSaved<T extends object>(current: T, submitted: T, saved: T): T {
+  const next = { ...current };
+  for (const key of Object.keys(saved) as Array<keyof T>) {
+    if (Object.is(current[key], submitted[key])) next[key] = saved[key];
+  }
+  return next;
+}
+
+function localizeGap(gap: AdminTranslationGap, t: (key: string) => string): AdminTranslationGap {
+  const separator = gap.label.lastIndexOf(" > ");
+  const owner = gap.label.slice(0, separator);
+  const field = gap.label.slice(separator + 3);
+  const fieldKeys: Record<string, string> = {
+    "Meta title BG": "metaTitle",
+    "Meta description BG": "metaDescription",
+    "Eyebrow BG": "eyebrow",
+    "Title BG": "pageTitle",
+    "Subtitle BG": "subtitleField",
+    "Last updated BG": "lastUpdated",
+    "Identity intro BG": "identityIntro",
+    "Policy links title BG": "policyLinksTitle",
+    "Privacy link BG": "privacyLink",
+    "Cookies link BG": "cookiesLink",
+    "Nav label BG": "navLabel",
+    "Back to top BG": "backToTop",
+    "Nav BG": "sectionNav",
+    "Body BG": "body",
+    "Model form title BG": "modelFormTitle",
+    "Model form intro BG": "modelFormIntro",
+    "Model form lines BG": "modelFormLines"
+  };
+  const key = fieldKeys[field ?? ""];
+  if (!key) return gap;
+  const fieldKey = field === "Title BG" && owner !== "Page" ? "sectionTitle" : key;
+  return { ...gap, label: (owner === "Page" ? t("workspacePage") : owner) + " > " + t(fieldKey) + " (" + t("bulgarian") + ")" };
 }

@@ -27,6 +27,7 @@ from app.services.taxonomy_service import (
 _SEED_TYPES = (
     ("candles", "Candles", "Свещи", 0),
     ("boxes", "Boxes", "Кутии", 1),
+    ("souvenirs", "Souvenirs", "Сувенири", 2),
 )
 _SEED_CATEGORIES = (
     ("small", "Small", "Малка", 0),
@@ -94,7 +95,7 @@ class TestPublicTaxonomy:
         type_slugs = [t["slug"] for t in tax["product_types"]]
         cat_slugs = [t["slug"] for t in tax["categories"]]
         label_slugs = [t["slug"] for t in tax["labels"]]
-        assert type_slugs == ["candles", "boxes"]
+        assert type_slugs == ["candles", "boxes", "souvenirs"]
         assert cat_slugs == ["small", "medium", "premium"]
         assert "floral" in label_slugs and "christmas" in label_slugs
 

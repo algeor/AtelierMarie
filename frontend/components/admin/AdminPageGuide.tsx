@@ -36,6 +36,8 @@ const GUIDE_PAGES: GuidePage[] = [
   { key: "siteMedia", match: (path) => path === "/admin/site-media" },
   { key: "home", match: (path) => path === "/admin/home" },
   { key: "atelier", match: (path) => path === "/admin/atelier" },
+  { key: "privacy", match: (path) => path === "/admin/privacy" },
+  { key: "seoPages", match: (path) => path === "/admin/seo-pages" },
   { key: "terms", match: (path) => path === "/admin/terms" },
   { key: "cookies", match: (path) => path === "/admin/cookies" },
   { key: "legal", match: (path) => path === "/admin/legal" },
@@ -45,7 +47,7 @@ const GUIDE_PAGES: GuidePage[] = [
 ];
 
 function currentGuideKey(pathname: string): string {
-  return GUIDE_PAGES.find((page) => page.match(pathname))?.key ?? "dashboard";
+  return GUIDE_PAGES.find((page) => page.match(pathname))?.key ?? "generic";
 }
 
 export function AdminPageGuide() {
@@ -57,11 +59,10 @@ export function AdminPageGuide() {
   const glossary = t.raw(`pages.${guideKey}.glossary`) as GuideEntry[];
 
   return (
-    <section className="mb-6 rounded-brand border border-admin-border/60 bg-admin-surface p-4 text-sm text-admin-muted">
+    <details key={pathname} className="mb-6 rounded-brand border border-admin-border/60 bg-admin-surface px-4 text-sm text-admin-muted">
+      <summary className="cursor-pointer py-3 font-semibold text-admin-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus">{t("eyebrow")}</summary>
+      <div className="pb-4">
       <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase text-admin-primary">{t("eyebrow")}</p>
-        </div>
         <p className="max-w-3xl leading-6 text-admin-text">{t(`pages.${guideKey}.purpose`)}</p>
       </div>
 
@@ -90,6 +91,7 @@ export function AdminPageGuide() {
           </dl>
         </div>
       </div>
-    </section>
+      </div>
+    </details>
   );
 }

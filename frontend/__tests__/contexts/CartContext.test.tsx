@@ -30,6 +30,7 @@ const mockedGetCart = vi.mocked(getCart);
 const mockedAddToCart = vi.mocked(addToCart);
 const mockedUpdateCartItem = vi.mocked(updateCartItem);
 const mockedRemoveFromCart = vi.mocked(removeFromCart);
+const onAddError = vi.fn();
 
 const emptyCart: CartResponse = { items: [], total_cents: 0, item_count: 0, unavailable_items: [] };
 
@@ -83,7 +84,7 @@ function TestComponent() {
     <div>
       <div data-testid="count">{cart.item_count}</div>
       <div data-testid="error">{cart.error ?? ""}</div>
-      <button onClick={() => cart.addToCart("lavender-dream")}>add</button>
+      <button onClick={() => void cart.addToCart("lavender-dream").catch(onAddError)}>add</button>
       <button onClick={() => cart.updateQuantity("lavender-dream", 3)}>
         update
       </button>
@@ -119,7 +120,10 @@ describe("CartContext", () => {
   it("addToCart optimistically increments and rolls back on 409", async () => {
     mockedGetCart.mockResolvedValue(cartWithItem);
     const conflictError = new ApiError({ error: { code: "CONFLICT", message: "Insufficient stock", details: null } });
-    mockedAddToCart.mockRejectedValue(conflictError);
+    let rejectAddition!: (error: unknown) => void;
+    mockedAddToCart.mockImplementation(() => new Promise<CartResponse>((_resolve, reject) => {
+      rejectAddition = reject;
+    }));
 
     renderWithProvider();
     await waitFor(() => {
@@ -129,10 +133,27 @@ describe("CartContext", () => {
     await act(async () => {
       screen.getByText("add").click();
     });
+    expect(screen.getByTestId("count")).toHaveTextContent("2");
+
+    await act(async () => rejectAddition(conflictError));
 
     await waitFor(() => {
       expect(screen.getByTestId("count")).toHaveTextContent("1");
     });
+    expect(onAddError).toHaveBeenCalledWith(conflictError);
+    expect(screen.getByTestId("error")).not.toHaveTextContent("");
+  });
+
+  it("accepts a successful addition without rejecting", async () => {
+    mockedAddToCart.mockResolvedValue(cartWithItem);
+    renderWithProvider();
+    await waitFor(() => expect(screen.getByTestId("count")).toHaveTextContent("0"));
+
+    await act(async () => screen.getByText("add").click());
+
+    expect(screen.getByTestId("count")).toHaveTextContent("1");
+    expect(screen.getByTestId("error")).toHaveTextContent("");
+    expect(onAddError).not.toHaveBeenCalled();
   });
 
   it("updateQuantity rolls back on error", async () => {

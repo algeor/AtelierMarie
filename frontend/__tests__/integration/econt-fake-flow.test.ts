@@ -46,7 +46,9 @@ describe("Econt fake-client flow", () => {
     });
 
     expect(order.delivery_courier).toBe("econt");
-    expect(order.delivery_details).toMatchObject({ office_code: "1127" });
+    // Destination metadata is resolved from the office catalogue, as on the backend.
+    expect(order.delivery_details).toMatchObject({ office_code: "1001", city: "София" });
+    expect(order.shipping_cents).toBe(400);
 
     await updateOrderStatus(order.id, "confirmed");
 

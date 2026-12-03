@@ -1,8 +1,13 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, version as reactVersion, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { FaqItemResponse } from "@/lib/types";
+
+// Next's React 19 runtime uses a boolean; React 18 emits inert as a string attribute.
+const COLLAPSED_PANEL_ATTRIBUTES: Record<string, boolean | ""> = {
+  inert: Number.parseInt(reactVersion, 10) >= 19 ? true : "",
+};
 
 interface FaqAccordionProps {
   items: FaqItemResponse[];
@@ -105,11 +110,12 @@ function Answer({ answer }: { answer: string }) {
 
 export function FaqAccordion({ items, staggered = false }: FaqAccordionProps) {
   const [openId, setOpenId] = useState<number | null>(null);
+  const accordionRef = useRef<HTMLDivElement>(null);
 
   if (items.length === 0) return null;
 
   return (
-    <div className="space-y-3">
+    <div ref={accordionRef} className="space-y-3">
       {items.map((item, index) => {
         const isOpen = openId === item.id;
         const panelId = `faq-panel-${item.id}`;
@@ -130,7 +136,15 @@ export function FaqAccordion({ items, staggered = false }: FaqAccordionProps) {
               type="button"
               aria-expanded={isOpen}
               aria-controls={panelId}
-              onClick={() => setOpenId(isOpen ? null : item.id)}
+              onClick={(event) => {
+                const openPanel = accordionRef.current?.querySelector(
+                  `#faq-panel-${openId}`,
+                );
+                if (openPanel?.contains(document.activeElement)) {
+                  event.currentTarget.focus();
+                }
+                setOpenId(isOpen ? null : item.id);
+              }}
               className="flex min-h-[56px] w-full items-center justify-between gap-4 px-5 py-4 text-left text-text transition-colors duration-normal hover:bg-page/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-elevated"
             >
               <span className="text-base font-medium leading-6">
@@ -150,6 +164,8 @@ export function FaqAccordion({ items, staggered = false }: FaqAccordionProps) {
               id={panelId}
               role="region"
               aria-labelledby={buttonId}
+              aria-hidden={!isOpen}
+              {...(!isOpen ? COLLAPSED_PANEL_ATTRIBUTES : {})}
               className={cn(
                 "grid transition-[grid-template-rows,opacity] duration-normal ease-out",
                 isOpen

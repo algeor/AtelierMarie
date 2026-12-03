@@ -31,13 +31,14 @@ export function PriceDisplay({ product, className, originalClassName }: PriceDis
 
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-1">
-      <span className={className} aria-label={t("salePrice")}>
+      <span className={className}>
+        <span className="sr-only">{t("salePrice")}: </span>
         {formatPrice(product.effective_price_cents)}
       </span>
       <span
         className={cn("text-sm line-through text-soft-brown/60", originalClassName)}
-        aria-label={t("originalPrice")}
       >
+        <span className="sr-only">{t("originalPrice")}: </span>
         {formatPrice(product.price_cents)}
       </span>
       <span className="rounded-pill bg-muted-gold px-2 py-0.5 text-xs font-semibold text-white">

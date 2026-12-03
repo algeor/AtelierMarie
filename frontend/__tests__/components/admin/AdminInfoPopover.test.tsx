@@ -33,6 +33,7 @@ describe("AdminInfoPopover", () => {
 
     await user.click(within(screen.getByRole("dialog", { name: "More information" })).getByRole("button", { name: "Close" }));
     act(() => {
+      fireEvent.blur(trigger);
       fireEvent.focus(trigger);
     });
     expect(screen.getByRole("dialog", { name: "More information" })).toHaveTextContent("Hover or focus help.");
@@ -78,4 +79,21 @@ describe("AdminInfoPopover", () => {
 
     expect(screen.queryByRole("dialog", { name: "More information" })).not.toBeInTheDocument();
   });
+});
+
+
+it("names the field and returns focus without reopening on keyboard dismissal", async () => {
+  const user = userEvent.setup();
+  renderWithIntl(<AdminInfoPopover content="Code help" fieldLabel="Product code" />);
+  const trigger = screen.getByRole("button", { name: "More information about Product code" });
+  await user.click(trigger);
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(trigger).toHaveFocus();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await user.click(trigger);
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  expect(trigger).toHaveFocus();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });

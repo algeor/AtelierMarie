@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { createCampaign, getAdminProducts, updateCampaign } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
@@ -49,7 +49,10 @@ export function CampaignForm({ campaign, onSaved, onCancel }: CampaignFormProps)
   const [products, setProducts] = useState<AdminProductResponse[]>([]);
   const [productPage, setProductPage] = useState(1);
   const [productTotal, setProductTotal] = useState(0);
-  const [productsLoading, setProductsLoading] = useState(false);
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [productsError, setProductsError] = useState(false);
+  const [hasProductTotal, setHasProductTotal] = useState(false);
+  const productRequest = useRef(0);
   const [productSearch, setProductSearch] = useState("");
 
   // Filter target descriptor (pre-seeded from the campaign's stored filter).
@@ -73,23 +76,25 @@ export function CampaignForm({ campaign, onSaved, onCancel }: CampaignFormProps)
   const [formError, setFormError] = useState<string | null>(null);
 
   const loadProducts = useCallback(async (page: number) => {
+    const request = ++productRequest.current;
     setProductsLoading(true);
+    setProductsError(false);
     try {
       const data = await getAdminProducts(page, PRODUCT_PAGE_LIMIT);
+      if (request !== productRequest.current) return;
       setProducts(data.products);
-      setProductPage(data.page);
       setProductTotal(data.total);
+      setHasProductTotal(true);
     } catch {
-      // Non-fatal: the explicit picker just shows no rows.
-      setProducts([]);
-      setProductTotal(0);
+      if (request === productRequest.current) setProductsError(true);
     } finally {
-      setProductsLoading(false);
+      if (request === productRequest.current) setProductsLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (targetMode === "ids") loadProducts(productPage);
+    if (targetMode === "ids") void loadProducts(productPage);
+    return () => { productRequest.current += 1; };
   }, [loadProducts, productPage, targetMode]);
 
   function toggleId(id: string) {
@@ -308,7 +313,7 @@ export function CampaignForm({ campaign, onSaved, onCancel }: CampaignFormProps)
               />
               <div className="flex flex-wrap items-center gap-3 text-sm text-soft-brown">
                 <span>{t("promotions.selectedCount", { count: selectedIds.size })}</span>
-                <span>{tCommon("page", { current: productPage, total: productPageCount })}</span>
+                {hasProductTotal && <span>{tCommon("page", { current: productPage, total: productPageCount })}</span>}
                 <div className="flex gap-2">
                   <Button
                     type="button"
@@ -324,7 +329,7 @@ export function CampaignForm({ campaign, onSaved, onCancel }: CampaignFormProps)
                     size="sm"
                     variant="secondary"
                     onClick={() => setProductPage((page) => Math.min(productPageCount, page + 1))}
-                    disabled={productsLoading || productPage >= productPageCount}
+                    disabled={productsLoading || !hasProductTotal || productPage >= productPageCount}
                   >
                     {tCommon("next")}
                   </Button>
@@ -336,6 +341,11 @@ export function CampaignForm({ campaign, onSaved, onCancel }: CampaignFormProps)
                 <p className="px-3 py-4 text-center text-sm text-soft-brown">
                   {tCommon("loading")}
                 </p>
+              ) : productsError ? (
+                <div role="alert" className="space-y-3 px-3 py-4 text-sm text-red-700">
+                  <p>{t("promotions.productsLoadError")}</p>
+                  <Button type="button" size="sm" variant="secondary" onClick={() => void loadProducts(productPage)}>{tCommon("tryAgain")}</Button>
+                </div>
               ) : (
                 visibleProducts.map((p) => (
                   <label
@@ -352,9 +362,9 @@ export function CampaignForm({ campaign, onSaved, onCancel }: CampaignFormProps)
                   </label>
                 ))
               )}
-              {!productsLoading && visibleProducts.length === 0 && (
+              {!productsLoading && !productsError && visibleProducts.length === 0 && (
                 <p className="px-3 py-4 text-center text-sm text-soft-brown">
-                  {t("noProducts")}
+                  {productTotal === 0 ? t("noProducts") : t("promotions.noProductMatches")}
                 </p>
               )}
             </div>
@@ -419,7 +429,7 @@ export function CampaignForm({ campaign, onSaved, onCancel }: CampaignFormProps)
 
       <div className="flex items-center gap-2 text-sm text-soft-brown">
         <span>{t("promotions.topBanner")}</span>
-        <AdminInfoPopover content={t("promotions.bannerHelper")} />
+        <AdminInfoPopover content={t("promotions.bannerHelper")} fieldLabel={t("promotions.topBanner")} />
       </div>
 
       <div className="flex gap-3">

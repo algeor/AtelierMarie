@@ -1,14 +1,17 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useId } from "react";
 import { useTranslations } from "next-intl";
 import { useCart } from "@/contexts/CartContext";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 import { trackAnalytics } from "@/lib/analytics";
+import { ApiError } from "@/lib/api-client";
+import { useLocalizedError } from "@/lib/useLocalizedError";
 
 interface AddToCartButtonProps {
   productId: string;
+  productName?: string;
   canOrder?: boolean;
   availableNow?: boolean;
   quantity?: number;
@@ -20,6 +23,7 @@ interface AddToCartButtonProps {
 
 export function AddToCartButton({
   productId,
+  productName,
   canOrder = true,
   availableNow = true,
   quantity = 1,
@@ -29,9 +33,14 @@ export function AddToCartButton({
   showCraftedLaterNote = true,
 }: AddToCartButtonProps) {
   const t = useTranslations("products");
+  const getLocalizedError = useLocalizedError();
   const { addToCart, openDrawer } = useCart();
   const [status, setStatus] = useState<"idle" | "loading" | "success">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const errorId = useId();
   const isCraftedLater = canOrder && !availableNow;
+
+  useEffect(() => setError(null), [productId, quantity]);
 
   const handleClick = useCallback(
     async (e: React.MouseEvent) => {
@@ -40,6 +49,7 @@ export function AddToCartButton({
 
       if (disabled || status !== "idle" || !canOrder) return;
 
+      setError(null);
       setStatus("loading");
       try {
         await addToCart(productId, quantity);
@@ -47,11 +57,18 @@ export function AddToCartButton({
         setStatus("success");
         openDrawer();
         setTimeout(() => setStatus("idle"), 1500);
-      } catch {
+      } catch (error) {
+        const maxQuantity = error instanceof ApiError ? error.details?.max_quantity : undefined;
+        setError(
+          error instanceof ApiError && error.code === "QUANTITY_LIMIT_EXCEEDED" &&
+          typeof maxQuantity === "number" && Number.isInteger(maxQuantity) && maxQuantity > 0
+            ? t("cartQuantityLimit", { max: maxQuantity })
+            : getLocalizedError(error instanceof ApiError ? error.code : "UNKNOWN"),
+        );
         setStatus("idle");
       }
     },
-    [addToCart, canOrder, disabled, openDrawer, productId, quantity, status]
+    [addToCart, canOrder, disabled, getLocalizedError, openDrawer, productId, quantity, status, t]
   );
 
   return (
@@ -61,6 +78,10 @@ export function AddToCartButton({
         disabled={disabled || status !== "idle" || !canOrder}
         tabIndex={tabIndex}
         isLoading={status === "loading"}
+        aria-label={productName
+          ? t(status === "success" ? "addedNamedProduct" : "addNamedProductToCart", { name: productName })
+          : undefined}
+        aria-describedby={error ? errorId : undefined}
         className={cn("w-full sm:w-auto", className)}
       >
         {status === "success" ? (
@@ -83,6 +104,11 @@ export function AddToCartButton({
           t("addToCart")
         )}
       </Button>
+      {error && (
+        <p id={errorId} role="alert" className="text-sm leading-5 text-error">
+          {error}
+        </p>
+      )}
       {showCraftedLaterNote && isCraftedLater && (
         <p className="text-xs leading-5 text-muted">{t("craftedLaterShort")}</p>
       )}

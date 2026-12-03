@@ -14,8 +14,6 @@ import psycopg
 import structlog
 
 from app.constants import (
-    FREE_SHIPPING_THRESHOLD_CENTS,
-    INTERNAL_DELIVERY_CENTS,
     MAX_LIMIT,
     MAX_PAGE,
     SHIPPING_CENTS_MAX,
@@ -31,6 +29,7 @@ from app.services import (
     delivery_service,
     delivery_settings_service,
     pricing,
+    shipping_service,
 )
 
 logger = structlog.get_logger(__name__)
@@ -171,22 +170,6 @@ def _fmt_ts(value: object) -> str | None:
     if isinstance(value, datetime):
         return value.strftime(_DT_FMT)
     return str(value)
-
-
-def _normalize_quoted_at(value: str | None) -> str | None:
-    """Keep `quoted_at` only if it parses as the canonical timestamp format.
-
-    The client echoes this back from the quote; it is audit metadata, so we
-    drop anything that isn't a well-formed `_DT_FMT` string rather than persist
-    a fabricated value (review W3). None (no quote timestamp) is passed through.
-    """
-    if value is None:
-        return None
-    try:
-        datetime.strptime(value, _DT_FMT)
-    except ValueError:
-        return None
-    return value
 
 
 def _decode_json_dict(value: str | None, *, order_id: str, field: str) -> dict | None:
@@ -976,8 +959,8 @@ def checkout(
 
     `delivery` is JSON-serialized into `orders.delivery_details` with
     `ensure_ascii=False` so Cyrillic office/city names round-trip readably.
-    `shipping_cents` is 0 in this change (real pricing lands in
-    `shipping-pricing`); the value is server-enforced.
+    Shipping uses the fixed destination rate and the effective cart subtotal;
+    client pricing fields remain advisory for compatibility.
     """
     # Serialize delivery sub-object (office or door) into JSON blob.
     # ensure_ascii=False preserves Cyrillic — see HANDOFF gotcha #5.
@@ -1006,6 +989,7 @@ def checkout(
         delivery_details = office_delivery.model_dump()
         delivery_details["office_name"] = catalogue_office["name"]
         delivery_details["office_type"] = catalogue_office["type"]
+        delivery_details["city"] = catalogue_office["city"]
         if office_delivery.courier == "econt":
             office_code = catalogue_office.get("code")
             if not office_code:
@@ -1112,40 +1096,18 @@ def checkout(
         items_total_cents = sum(
             effective_prices[row["product_id"]] * row["quantity"] for row in cart_rows
         )
-        # Server-enforce shipping (parent Decision 16 — never trust the client).
-        # 1. Free shipping short-circuit: items ≥ €50 forces 0¢ and normalizes
-        #    provenance to live/non-fallback (a free order was never "guessed").
-        # 2. Otherwise range-validate the client-submitted shipping_cents.
-        #
-        # ACCEPTED (review W2): the range check admits shipping_cents == 0 on a
-        # sub-€50 order, so a scripted client can under-pay shipping. This is a
-        # deliberate MVP tradeoff — parent Decision 16 chose range-check over
-        # signed price tokens, and the dominant COD flow (see design.md) means a
-        # human confirms every order before dispatch, catching a 0¢ shipping line.
-        # Server-side re-quoting is deferred to Phase C (reconciliation).
-        if items_total_cents >= FREE_SHIPPING_THRESHOLD_CENTS:
-            shipping_cents = 0
-            shipping_price_source = "live"
-            shipping_is_fallback = False
-            shipping_quoted_at = None
-        elif delivery.method == "internal":
-            shipping_cents = INTERNAL_DELIVERY_CENTS
-            shipping_price_source = "live"
-            shipping_is_fallback = False
-            shipping_quoted_at = None
-        else:
-            if not (0 <= shipping_cents <= SHIPPING_CENTS_MAX):
-                raise InvalidShippingPriceError(shipping_cents, SHIPPING_CENTS_MAX)
-            # Harden provenance (review W3): the client echoes these back from the
-            # quote, but they are audit metadata for reconciliation — never trust
-            # them verbatim. Reject an unknown source, then DERIVE is_fallback from
-            # it (a "live" quote is never a fallback; anything else is) so a client
-            # cannot relabel a flat/fallback price as a clean live one. quoted_at is
-            # only kept when it parses as our timestamp format; garbage is dropped.
-            if shipping_price_source not in _VALID_PRICE_SOURCES:
-                raise InvalidShippingPriceError(shipping_cents, SHIPPING_CENTS_MAX)
-            shipping_is_fallback = shipping_price_source != "live"
-            shipping_quoted_at = _normalize_quoted_at(shipping_quoted_at)
+        # Retain legacy input validation, but never use submitted amounts or
+        # provenance as the charge. The office city above came from our catalogue.
+        if not (0 <= shipping_cents <= SHIPPING_CENTS_MAX):
+            raise InvalidShippingPriceError(shipping_cents, SHIPPING_CENTS_MAX)
+        if shipping_price_source not in _VALID_PRICE_SOURCES:
+            raise InvalidShippingPriceError(shipping_cents, SHIPPING_CENTS_MAX)
+        shipping_cents = shipping_service.fixed_shipping_cents(
+            delivery_details["city"], items_total_cents
+        )
+        shipping_price_source = "fixed"
+        shipping_is_fallback = False
+        shipping_quoted_at = None
         total_cents = items_total_cents + shipping_cents
 
         if (
@@ -2064,14 +2026,16 @@ def list_orders_admin(
     finance_period_id: str | None = None,
     page: int = 1,
     limit: int = 20,
+    search: str | None = None,
+    created_from: datetime | None = None,
+    created_before: datetime | None = None,
 ) -> OrderListData:
-    """List all orders with optional status/payment_status filter (admin — no ownership check).
+    """Search and paginate orders (admin — no ownership check).
 
-    Pagination values are clamped to MAX_PAGE/MAX_LIMIT bounds.
+    Page size is bounded; all positive admin pages remain reachable.
     """
     if page < 1:
         page = 1
-    page = min(page, MAX_PAGE)
     if limit < 1:
         limit = 1
     limit = min(limit, MAX_LIMIT)
@@ -2080,6 +2044,28 @@ def list_orders_admin(
 
     conditions = []
     params: list = []
+    if search and search.strip():
+        escaped = search.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        conditions.append(
+            """
+            concat_ws(' ', id, NULLIF(order_number, ''), customer_email,
+                NULLIF(customer_name, ''), status, payment_status, payment_method,
+                (SELECT string_agg(detail.value #>> '{}', ' ' ORDER BY detail.position)
+                 FROM json_each(CASE
+                     WHEN delivery_details IS JSON OBJECT
+                     THEN delivery_details::json ELSE '{}'::json END)
+                     WITH ORDINALITY AS detail(key, value, position)
+                 WHERE json_typeof(detail.value) IN ('string', 'number'))
+            ) ILIKE %s ESCAPE '\\'
+            """
+        )
+        params.append(f"%{escaped}%")
+    if created_from is not None:
+        conditions.append("created_at >= %s")
+        params.append(created_from)
+    if created_before is not None:
+        conditions.append("created_at < %s")
+        params.append(created_before)
     if status is not None:
         conditions.append("status = %s")
         params.append(status)
@@ -2334,7 +2320,8 @@ def list_orders_admin(
     )["count"]
 
     rows = conn.execute(
-        f"SELECT id FROM orders {where_clause} ORDER BY created_at DESC LIMIT %s OFFSET %s",
+        f"SELECT id FROM orders {where_clause} "
+        "ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s",
         [*params, limit, offset],
     ).fetchall()
 

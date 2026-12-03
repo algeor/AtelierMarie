@@ -16,7 +16,8 @@
     "previous": "Previous",
     "page": "Page {current} of {total}",
     "required": "Required",
-    "all": "All"
+    "all": "All",
+    "formErrorSummary": "Please correct the following errors"
   },
   "nav": {
     "home": "Home",
@@ -257,6 +258,10 @@
     "cookiesLink": "Cookie Policy"
   },
   "auth": {
+    "logoutFailed": "Could not sign out. Please try again.",
+    "signingOut": "Signing out…",
+    "savedProductsLoadFailed": "Could not load your saved products. Please try again.",
+    "savedProductsRefreshFailed": "Could not refresh your saved products. Your last loaded collection is still shown.",
     "signIn": "Sign In",
     "signInWithGoogle": "Sign In with Google",
     "signOut": "Sign Out",
@@ -279,6 +284,8 @@
     "signingIn": "Signing you in..."
   },
   "home": {
+    "metaTitle": "Atelier Marie | Luxury Handcrafted Candles",
+    "metaDescription": "Handmade candles, custom gifts, notebooks, and seasonal pieces prepared with care by Atelier Marie.",
     "heroAriaLabel": "Atelier Marie landing hero",
     "heroEyebrow": "Hand-poured in small batches",
     "brandMarkTitle": "Atelier Marie signature M",
@@ -334,6 +341,13 @@
     "featuredCarouselNext": "Next featured product"
   },
   "products": {
+    "saveFailed": "Could not save this product. Please try again.",
+    "removeSavedFailed": "Could not remove this saved product. Please try again.",
+    "savedConfirmed": "Product saved.",
+    "removedSavedConfirmed": "Product removed from saved products.",
+    "retrySavedAction": "Try again",
+    "backToResults": "Back to results",
+    "browseCollection": "Browse collection",
     "suggestedForYou": "Suggested for you",
     "title": "Our Collection",
     "notFound": "Product Not Found",
@@ -344,12 +358,17 @@
     "craftedLater": "This item can still be ordered now. We will craft it after purchase if it is not currently on hand.",
     "craftedLaterShort": "Available to order now. Crafted and shipped once ready.",
     "addToCart": "Add to Cart",
+    "addNamedProductToCart": "Add to Cart: {name}",
+    "addedNamedProduct": "Added: {name}",
     "save": "Save",
     "saved": "Saved",
     "saveProduct": "Save product",
+    "saveNamedProduct": "Save product: {name}",
+    "removeNamedSavedProduct": "Remove from saved products: {name}",
     "removeSavedProduct": "Remove from saved products",
     "added": "Added",
     "addedToCart": "Added {count} {count, plural, one {item} other {items}} to cart",
+    "cartQuantityLimit": "You can have up to {max} units of this product in your cart, including those already added. Reduce the quantity or update your cart, then try again.",
     "each": "{price} each",
     "inStock": "In stock",
     "lowStock": "Only {count} left",
@@ -364,6 +383,8 @@
     "priceHighLow": "Price: High to Low",
     "newest": "Newest",
     "filters": "Filters",
+    "closeFilters": "Close filters",
+    "allPieces": "All pieces",
     "productMenu": "Product menu",
     "shopByType": "Shop by type",
     "openProductMenu": "Open product menu",
@@ -376,9 +397,16 @@
     "clearAll": "Clear all",
     "removeFilter": "Remove filter: {name}",
     "searchLabel": "Search products",
-    "searchPlaceholder": "Search products…",
+    "searchPlaceholder": "Search the collection…",
     "sortLabel": "Sort products",
-    "sortRelevance": "Featured",
+    "sortShopOrder": "Shop order",
+    "sortRelevance": "Relevance",
+    "viewLabel": "Product view",
+    "views": {
+      "grid": "Grid",
+      "compact": "Compact grid",
+      "list": "List"
+    },
     "sortNewest": "Newest",
     "sortPriceAsc": "Price: low to high",
     "sortPriceDesc": "Price: high to low",
@@ -397,6 +425,9 @@
     "questions": "Questions?",
     "zoom": "Zoom",
     "zoomImage": "Zoom image",
+    "viewProductImage": "View image {index} of {count}",
+    "viewProductVideo": "View product video",
+    "playProductVideo": "Play product video",
     "closeZoom": "Close zoom",
     "galleryNext": "Next",
     "galleryPrevious": "Previous",
@@ -444,8 +475,8 @@
     "closeCart": "Close cart",
     "remove": "Remove",
     "removeFromCart": "Remove {name} from cart",
-    "decreaseQuantity": "Decrease quantity",
-    "increaseQuantity": "Increase quantity",
+    "decreaseQuantity": "Decrease quantity of {name}",
+    "increaseQuantity": "Increase quantity of {name}",
     "dismissError": "Dismiss error",
     "stockLimit": "Only {count} available",
     "itemLimit": "Maximum {count} per item",
@@ -494,7 +525,7 @@
     "placingOrder": "Placing order...",
     "unavailableItems": "Some items are no longer available. Please review your cart.",
     "genericError": "Something went wrong. Please try again.",
-    "craftedLaterNotice": "Some items in this order will be crafted after purchase. Payment is collected now to reserve the order.",
+    "craftedLaterNotice": "Some items will be crafted after purchase. We will ship your order when all items are ready.",
     "shipsWhenCompleteNotice": "This order ships only when every item is ready.",
     "paymentMethod": {
       "label": "Payment method",
@@ -503,7 +534,9 @@
       "bank_transfer": "Bank transfer",
       "cardCopy": "Your items are reserved for 15 minutes while you complete card payment.",
       "codCopy": "Payment is collected when your order is delivered. Available up to {amount}.",
-      "unavailable": "Payment is currently unavailable. Please contact us to place this order."
+      "unavailable": "Payment is currently unavailable. Please contact us to place this order.",
+      "codUnavailable": "Cash on delivery is available only for totals up to {amount}, including delivery. Choose another payment method.",
+      "required": "Please select an available payment method."
     },
     "delivery": {
       "sectionTitle": "Delivery",
@@ -568,17 +601,18 @@
       "priceExact": "Shipping",
       "calculating": "Calculating shipping...",
       "shippingLabel": "Shipping",
-      "shippingPending": "Calculated at delivery step",
+      "shippingPending": "Select a delivery destination",
       "shippingRequired": "Please choose a shipping option",
       "shippingError": "We couldn't calculate shipping just now. Please check your address and try again.",
       "freeShipping": "Free",
       "total": "Total",
       "amountToFreeShipping": "Add {amount} more for free shipping",
+      "fixedRateNotice": "Delivery is €4 in Sofia and €6 elsewhere in Bulgaria. Free delivery on orders of €50 or more.",
       "freeShippingAchieved": "You've unlocked free shipping!",
       "deliveryEstimate": "Est. {days} business days",
       "fallbackDisclaimer": "This is an estimated price — the final shipping cost may vary slightly.",
       "internal": {
-        "notice": "Speedy and Econt are unavailable right now. Delivery will be handled by Atelier Marie for €3.50, or free over €50."
+        "notice": "Speedy and Econt are unavailable right now. Atelier Marie will deliver for €4 in Sofia or €6 elsewhere in Bulgaria. Free delivery on orders of €50 or more."
       },
       "display": {
         "sectionTitle": "Delivery",
@@ -603,12 +637,15 @@
     "totalDue": "Total due now"
   },
   "orders": {
+    "loadErrorTitle": "Could not load order",
+    "loadErrorDescription": "There was a problem loading this order. Please try again.",
+    "retryLoad": "Try again",
     "title": "My Orders",
     "noOrders": "No orders yet",
     "noOrdersDescription": "Browse our collection and place your first order.",
     "startShopping": "Start Shopping",
     "loadingError": "Something went wrong loading your orders",
-    "craftedLaterNotice": "Some items are being crafted after purchase. Your order stays paid and reserved while we finish it.",
+    "craftedLaterNotice": "Some items are being crafted for your order. We will ship it when all items are ready.",
     "shipsWhenCompleteNotice": "Your order will ship only when the full order is ready.",
     "filters": {
       "searchLabel": "Search orders",
@@ -699,7 +736,15 @@
       "bankBic": "BIC",
       "bankAmount": "Amount",
       "bankReference": "Reference",
-      "bankNote": "Use the reference above so we can match your transfer to your order."
+      "bankNote": "Use the reference above so we can match your transfer to your order.",
+      "refreshStatus": "Refresh payment status",
+      "continuePayment": "Continue payment",
+      "viewOrder": "View order",
+      "retryUnavailable": "Payment cannot be continued for this order. View the order for its current status.",
+      "retryInProgress": "A payment request is already in progress. Refresh the status before trying again.",
+      "retryRateLimited": "Too many payment attempts. Please wait before trying again.",
+      "retryReady": "Your order is awaiting payment. Continue to the secure payment page when you are ready.",
+      "confirmationPending": "Order received — payment not yet confirmed"
     },
     "subtotal": "Subtotal",
     "shipping": "Delivery",
@@ -773,7 +818,10 @@
               "term": "Dashboard",
               "meaning": "The starting screen with summary information."
             },
-            { "term": "Signal", "meaning": "Something that needs attention." },
+            {
+              "term": "Signal",
+              "meaning": "Something that needs attention."
+            },
             {
               "term": "Admin",
               "meaning": "The working area of the site, hidden from customers."
@@ -793,12 +841,18 @@
             "If a product is stock-managed, change stock from Stock."
           ],
           "glossary": [
-            { "term": "Active product", "meaning": "Visible to customers." },
+            {
+              "term": "Active product",
+              "meaning": "Visible to customers."
+            },
             {
               "term": "Category",
               "meaning": "The group where customers find the product."
             },
-            { "term": "Stock", "meaning": "How many units can be sold." }
+            {
+              "term": "Stock",
+              "meaning": "How many units can be sold."
+            }
           ]
         },
         "productNew": {
@@ -841,7 +895,10 @@
             "Do not change the code unless there is a strong reason."
           ],
           "glossary": [
-            { "term": "Edit", "meaning": "Change an existing record." },
+            {
+              "term": "Edit",
+              "meaning": "Change an existing record."
+            },
             {
               "term": "Stale text",
               "meaning": "Text that can remain visible if it is not translated."
@@ -900,7 +957,10 @@
               "term": "Shipping label",
               "meaning": "Courier document for the shipment."
             },
-            { "term": "Refund", "meaning": "Money returned to the customer." }
+            {
+              "term": "Refund",
+              "meaning": "Money returned to the customer."
+            }
           ]
         },
         "inventory": {
@@ -924,7 +984,10 @@
               "term": "Recipe",
               "meaning": "List of materials needed for a product."
             },
-            { "term": "Movement", "meaning": "Any stock increase or decrease." }
+            {
+              "term": "Movement",
+              "meaning": "Any stock increase or decrease."
+            }
           ]
         },
         "inventoryMaterials": {
@@ -967,8 +1030,14 @@
             "Create a new version instead of losing the old logic."
           ],
           "glossary": [
-            { "term": "Component", "meaning": "A material in the recipe." },
-            { "term": "Wastage", "meaning": "Expected production loss." },
+            {
+              "term": "Component",
+              "meaning": "A material in the recipe."
+            },
+            {
+              "term": "Wastage",
+              "meaning": "Expected production loss."
+            },
             {
               "term": "Active recipe",
               "meaning": "The version used for new batches."
@@ -1073,7 +1142,10 @@
               "term": "Period",
               "meaning": "Month or date range for accounting review."
             },
-            { "term": "Export", "meaning": "File package for the accountant." },
+            {
+              "term": "Export",
+              "meaning": "File package for the accountant."
+            },
             {
               "term": "Exception",
               "meaning": "Problem that must be resolved or waived."
@@ -1093,7 +1165,10 @@
             "Orders are the more reliable source for revenue."
           ],
           "glossary": [
-            { "term": "Session", "meaning": "One visit to the site." },
+            {
+              "term": "Session",
+              "meaning": "One visit to the site."
+            },
             {
               "term": "Funnel",
               "meaning": "The sequence of steps toward purchase."
@@ -1152,7 +1227,10 @@
               "term": "Shipping label",
               "meaning": "Courier document for a shipment."
             },
-            { "term": "COD", "meaning": "Cash on delivery." }
+            {
+              "term": "COD",
+              "meaning": "Cash on delivery."
+            }
           ]
         },
         "deliverySpeedy": {
@@ -1168,12 +1246,18 @@
             "The label must match the customer's address and method."
           ],
           "glossary": [
-            { "term": "Label", "meaning": "Printable file for the shipment." },
+            {
+              "term": "Label",
+              "meaning": "Printable file for the shipment."
+            },
             {
               "term": "Shipment",
               "meaning": "Courier delivery to the customer."
             },
-            { "term": "Status", "meaning": "Current state of the shipment." }
+            {
+              "term": "Status",
+              "meaning": "Current state of the shipment."
+            }
           ]
         },
         "paymentSettings": {
@@ -1189,12 +1273,18 @@
             "Stripe keys and bank details must be exact."
           ],
           "glossary": [
-            { "term": "Stripe", "meaning": "Card payment provider." },
+            {
+              "term": "Stripe",
+              "meaning": "Card payment provider."
+            },
             {
               "term": "Cash on delivery",
               "meaning": "Customer pays the courier."
             },
-            { "term": "Bank transfer", "meaning": "Customer pays to an IBAN." }
+            {
+              "term": "Bank transfer",
+              "meaning": "Customer pays to an IBAN."
+            }
           ]
         },
         "taxonomy": {
@@ -1214,7 +1304,10 @@
               "term": "Product type",
               "meaning": "Main kind, such as candle or set."
             },
-            { "term": "Category", "meaning": "Browsing group in the shop." },
+            {
+              "term": "Category",
+              "meaning": "Browsing group in the shop."
+            },
             {
               "term": "Label",
               "meaning": "Extra characteristic, such as gift or seasonal."
@@ -1234,9 +1327,18 @@
             "Clearing a slot restores its default or leaves it empty."
           ],
           "glossary": [
-            { "term": "Slot", "meaning": "A fixed place in the UI where an image can appear." },
-            { "term": "Default", "meaning": "Bundled image used when no custom upload exists." },
-            { "term": "Override", "meaning": "Uploaded image that replaces the default behavior." }
+            {
+              "term": "Slot",
+              "meaning": "A fixed place in the UI where an image can appear."
+            },
+            {
+              "term": "Default",
+              "meaning": "Bundled image used when no custom upload exists."
+            },
+            {
+              "term": "Override",
+              "meaning": "Uploaded image that replaces the default behavior."
+            }
           ]
         },
         "home": {
@@ -1252,9 +1354,18 @@
             "Dynamic categories still render only when matching active products exist."
           ],
           "glossary": [
-            { "term": "Section", "meaning": "One block in the homepage flow." },
-            { "term": "Published", "meaning": "Visible to customers." },
-            { "term": "Site media", "meaning": "Reusable image slots used as fallbacks." }
+            {
+              "term": "Section",
+              "meaning": "One block in the homepage flow."
+            },
+            {
+              "term": "Published",
+              "meaning": "Visible to customers."
+            },
+            {
+              "term": "Site media",
+              "meaning": "Reusable image slots used as fallbacks."
+            }
           ]
         },
         "atelier": {
@@ -1270,9 +1381,18 @@
             "Do not leave stale or incomplete translation."
           ],
           "glossary": [
-            { "term": "Section", "meaning": "One block of the page." },
-            { "term": "Published", "meaning": "Visible to customers." },
-            { "term": "Translation", "meaning": "Text in the other language." }
+            {
+              "term": "Section",
+              "meaning": "One block of the page."
+            },
+            {
+              "term": "Published",
+              "meaning": "Visible to customers."
+            },
+            {
+              "term": "Translation",
+              "meaning": "Text in the other language."
+            }
           ]
         },
         "terms": {
@@ -1288,12 +1408,18 @@
             "Do not change legal meaning without review."
           ],
           "glossary": [
-            { "term": "Section", "meaning": "One block of the terms." },
+            {
+              "term": "Section",
+              "meaning": "One block of the terms."
+            },
             {
               "term": "Anchor",
               "meaning": "Permanent link to a specific section."
             },
-            { "term": "Translation", "meaning": "Text in the other language." }
+            {
+              "term": "Translation",
+              "meaning": "Text in the other language."
+            }
           ]
         },
         "cookies": {
@@ -1336,7 +1462,10 @@
             "Placeholders should be replaced before launch."
           ],
           "glossary": [
-            { "term": "Trading name", "meaning": "Customer-facing shop name." },
+            {
+              "term": "Trading name",
+              "meaning": "Customer-facing shop name."
+            },
             {
               "term": "Legal name",
               "meaning": "Registered business entity name."
@@ -1360,9 +1489,18 @@
             "Order affects how customers read the page."
           ],
           "glossary": [
-            { "term": "FAQ", "meaning": "Frequently asked questions." },
-            { "term": "Section", "meaning": "Group of questions by topic." },
-            { "term": "Published", "meaning": "Visible to customers." }
+            {
+              "term": "FAQ",
+              "meaning": "Frequently asked questions."
+            },
+            {
+              "term": "Section",
+              "meaning": "Group of questions by topic."
+            },
+            {
+              "term": "Published",
+              "meaning": "Visible to customers."
+            }
           ]
         },
         "promotions": {
@@ -1382,12 +1520,60 @@
               "term": "Campaign",
               "meaning": "Promotion with dates and rules."
             },
-            { "term": "Banner", "meaning": "Message shown in the shop." },
+            {
+              "term": "Banner",
+              "meaning": "Message shown in the shop."
+            },
             {
               "term": "Discount",
               "meaning": "Reduction from the normal price."
             }
           ]
+        },
+        "privacy": {
+          "title": "Privacy",
+          "purpose": "Edit the public Privacy Policy in English and Bulgarian.",
+          "steps": [
+            "Update the page copy and policy sections.",
+            "Check both language versions.",
+            "Save and review the public Privacy Policy."
+          ],
+          "watch": [
+            "Changes are visible to customers after saving.",
+            "Review changes to legal meaning before saving."
+          ],
+          "glossary": [
+            {
+              "term": "Section",
+              "meaning": "One part of the Privacy Policy."
+            }
+          ]
+        },
+        "seoPages": {
+          "title": "SEO pages",
+          "purpose": "Manage landing-page content, search titles and descriptions in both languages.",
+          "steps": [
+            "Choose the page to edit.",
+            "Review content, search title and description in both languages.",
+            "Save and review the public page."
+          ],
+          "watch": [
+            "Keep search descriptions accurate and specific to the page.",
+            "Check visibility settings before saving."
+          ],
+          "glossary": [
+            {
+              "term": "SEO",
+              "meaning": "How a page is described to search engines."
+            }
+          ]
+        },
+        "generic": {
+          "title": "Page help",
+          "purpose": "Use the field labels and information buttons for guidance on this page.",
+          "steps": [],
+          "watch": [],
+          "glossary": []
         }
       }
     },
@@ -1547,7 +1733,8 @@
         "bankRedacted": "Bank details redacted in hub view",
         "publicLegalSource": "These values feed the public Terms, Privacy, and product safety legal blocks.",
         "vatWarning": "For review only. Ask the accountant before using it for tax.",
-        "costingScope": "Product costs are estimates until the accountant checks them."
+        "costingScope": "Product costs are estimates until the accountant checks them.",
+        "enabled": "Enabled"
       },
       "ledgers": {
         "sales": "Sales",
@@ -1601,7 +1788,155 @@
         "packagingCents": "Packaging cents",
         "laborCents": "Labor cents",
         "overheadCents": "Overhead cents",
-        "addProductCost": "Add product cost"
+        "addProductCost": "Add product cost",
+        "vatMode": "VAT registration",
+        "fiscalDocumentMode": "Fiscal document method",
+        "toleranceCents": "Tolerance (cents)",
+        "mappingKey": "Category matching key",
+        "categoryLabel": "Category name",
+        "categoryCode": "Accounting category code",
+        "workbookLanguage": "Workbook language",
+        "includedTabs": "Included sheets (comma-separated)",
+        "requiredDocumentCategories": "Categories requiring documents (comma-separated)",
+        "closeBehavior": "Missing document action on closing",
+        "costingBasis": "Costing basis",
+        "missingCostPolicy": "Missing cost action",
+        "centsHint": "Enter whole cents in {currency}. 100 cents = {currency} 1.00."
+      },
+      "missingCosts": "Missing product costs",
+      "current": "Current",
+      "columns": {
+        "type": "Type",
+        "context": "Context",
+        "message": "Message",
+        "status": "Status",
+        "version": "Version",
+        "generated": "Generated",
+        "manifest": "File contents",
+        "accepted": "Accepted",
+        "rows": "Records",
+        "matched": "Matched",
+        "unmatched": "Not matched",
+        "mismatched": "Mismatched",
+        "id": "Identifier",
+        "row_type": "Record type",
+        "order_id": "Order ID",
+        "order_number": "Order number",
+        "order_date": "Order date",
+        "customer_country": "Customer country",
+        "delivery_country": "Delivery country",
+        "product_id": "Product ID",
+        "product_name": "Product",
+        "quantity": "Quantity",
+        "unit_amount_cents": "Unit amount (EUR)",
+        "discount_amount_cents": "Discount (EUR)",
+        "net_amount_cents": "Net amount (EUR)",
+        "vat_tax_rate": "VAT rate",
+        "vat_tax_amount_cents": "VAT amount (EUR)",
+        "gross_amount_cents": "Gross amount (EUR)",
+        "currency": "Currency",
+        "payment_method": "Payment method",
+        "document_reference_status": "Document status",
+        "source_row_id": "Source record ID",
+        "source_event_id": "Source event ID",
+        "event_date": "Event date",
+        "provider": "Provider",
+        "stripe_payment_intent_id": "Stripe payment ID",
+        "stripe_checkout_session_id": "Stripe checkout session",
+        "fee_amount_cents": "Fee (EUR)",
+        "reconciliation_status": "Reconciliation status",
+        "balance_transaction_id": "Balance transaction ID",
+        "reporting_category": "Reporting category",
+        "transaction_type": "Transaction type",
+        "provider_created_date": "Provider date",
+        "available_date": "Available date",
+        "payment_intent_id": "Payment ID",
+        "charge_id": "Charge ID",
+        "provider_refund_id": "Provider refund ID",
+        "dispute_id": "Dispute ID",
+        "payout_id": "Payout ID",
+        "payout_effective_date": "Payout date",
+        "payout_arrival_date": "Payout arrival date",
+        "payout_status": "Payout status",
+        "trace_id": "Trace ID",
+        "match_status": "Matching status",
+        "document_type": "Document type",
+        "document_number": "Document number",
+        "source_system": "Source system",
+        "issue_date": "Issue date",
+        "refund_id": "Refund ID",
+        "period_id": "Period ID",
+        "tax_amount_cents": "Tax (EUR)",
+        "file_reference": "File reference",
+        "original_document_id": "Original document",
+        "notes": "Notes",
+        "expense_id": "Expense ID",
+        "supplier_name": "Supplier",
+        "supplier_identifier": "Supplier identifier",
+        "document_date": "Document date",
+        "purchase_date": "Purchase date",
+        "payment_date": "Payment date",
+        "payment_status": "Payment status",
+        "category_key": "Category",
+        "attachment_reference": "Attachment reference",
+        "attachment_reference_status": "Attachment status",
+        "review_status": "Review status",
+        "review_state": "Review status",
+        "unit_revenue_cents": "Unit revenue (EUR)",
+        "effective_cost_version_id": "Cost version",
+        "effective_date": "Effective date",
+        "costing_basis": "Costing basis",
+        "material_cost_cents": "Material cost (EUR)",
+        "packaging_cost_cents": "Packaging cost (EUR)",
+        "labor_cost_cents": "Labor cost (EUR)",
+        "overhead_cost_cents": "Overhead cost (EUR)",
+        "estimated_unit_cost_cents": "Estimated unit cost (EUR)",
+        "accountant_reviewed": "Accountant reviewed",
+        "movement_id": "Movement ID",
+        "occurred_date": "Movement date",
+        "created_date": "Created date",
+        "item_type": "Item type",
+        "item_id": "Item ID",
+        "item_name": "Item",
+        "movement_type": "Movement type",
+        "quantity_delta": "Quantity change",
+        "uom": "Unit",
+        "source_type": "Source type",
+        "source_id": "Source ID",
+        "created_at": "Created",
+        "updated_at": "Updated",
+        "created_by_admin_id": "Created by",
+        "updated_by_admin_id": "Updated by",
+        "settlement_id": "Settlement ID",
+        "settlement_date": "Settlement date",
+        "courier": "Courier",
+        "expected_amount_cents": "Expected amount (EUR)",
+        "collected_amount_cents": "Collected amount (EUR)",
+        "refund_status": "Refund status",
+        "amount_cents": "Amount (EUR)",
+        "return_id": "Return ID",
+        "return_reason": "Return reason",
+        "reason": "Reason",
+        "courier_claim_status": "Courier claim status",
+        "customer_email": "Customer email",
+        "order_status": "Order status",
+        "order_payment_status": "Order payment status",
+        "order_total_cents": "Order total (EUR)",
+        "payment_id": "Payment ID",
+        "delivery_courier": "Delivery courier",
+        "courier_status": "Courier status",
+        "courier_last_synced_at": "Courier last updated",
+        "source": "Source",
+        "return_status": "Return status",
+        "return_count": "Returns",
+        "refund_amount_cents": "Refund amount (EUR)",
+        "courier_return_fee_cents": "Return delivery fee (EUR)",
+        "claim_count": "Claims",
+        "first_created_at": "First recorded",
+        "last_created_at": "Last recorded",
+        "adjustment_id": "Adjustment ID",
+        "restock_decision": "Restock decision",
+        "settlement_state": "Settlement status"
       }
     },
     "inventory": {
@@ -1673,7 +2008,51 @@
         "warn": "Warn",
         "warning": "Warning",
         "weighted_average": "Weighted average",
-        "write_off": "Write-off"
+        "write_off": "Write-off",
+        "unreviewed": "Not reviewed",
+        "not_reviewed": "Not reviewed",
+        "needs_review": "Needs review",
+        "rejected": "Rejected",
+        "reversed": "Reversed",
+        "invalid": "Invalid",
+        "valid": "Valid",
+        "incomplete": "Incomplete",
+        "receipt": "Receipt",
+        "material_receipt": "Material receipt",
+        "opening_balance": "Opening balance",
+        "production_batch": "Production batch",
+        "production_consumption": "Production consumption",
+        "production_output": "Production output",
+        "return_restock": "Returned to stock",
+        "return_write_off": "Return write-off",
+        "cancellation_reversal": "Cancellation reversal",
+        "sale_issue": "Sales issue",
+        "order": "Order",
+        "order_item": "Order item",
+        "product": "Product",
+        "inventory_movement": "Stock movement",
+        "info": "Information",
+        "open": "Open",
+        "resolved": "Resolved",
+        "waived": "Waived",
+        "insufficient_materials": "Insufficient materials",
+        "insufficient_material_lot_quantity": "Insufficient lot quantity",
+        "material_usage_variance": "Material usage difference",
+        "expired_material_use": "Expired material used",
+        "missing_material_cost": "Missing material cost",
+        "produced_quantity_variance": "Produced quantity difference",
+        "fifo_requires_lot_discipline": "FIFO requires lot tracking",
+        "missing_opening_balance_value": "Missing opening balance value",
+        "missing_source_cost": "Missing source cost",
+        "missing_cogs_cost": "Missing sold cost",
+        "unreviewed_inventory_settings": "Stock settings need review",
+        "unreviewed_opening_balance": "Opening balance needs review",
+        "negative_on_hand": "Negative stock",
+        "missing_active_recipe": "Missing active recipe",
+        "missing_receipt_evidence": "Missing receipt evidence",
+        "missing_supplier_lot": "Missing supplier lot",
+        "missing_expiry_metadata": "Missing expiry details",
+        "missing_unit_cost": "Missing unit cost"
       },
       "materials": {
         "createTitle": "Create material",
@@ -1721,7 +2100,8 @@
         "quantityDelta": "Quantity delta",
         "recordAdjustment": "Save stock change",
         "adjustmentSaved": "Stock change saved.",
-        "movementHistory": "Movement history"
+        "movementHistory": "Movement history",
+        "detail": "Material details"
       },
       "recipes": {
         "createTitle": "Create recipe",
@@ -1807,7 +2187,8 @@
         "value": "Value",
         "noLayers": "No stock value rows yet.",
         "noCogs": "No sold-cost rows yet.",
-        "noExceptions": "No stock warnings."
+        "noExceptions": "No stock warnings.",
+        "overview": "Overview"
       },
       "movements": {
         "title": "Stock changes",
@@ -1891,7 +2272,13 @@
         "sourceId": "Optional filter. Exact receipt, batch, order, or adjustment id.",
         "orderId": "Optional filter. Show stock changes linked to one order.",
         "movementType": "Optional filter. Movement kind, such as receipt, production_consumption, production_output, or write_off."
-      }
+      },
+      "minorUnitHint": "Enter whole minor currency units: 100 cents = EUR 1.00 (or 1 unit of the selected currency).",
+      "decimalAmountHint": "Enter a decimal amount in the selected currency, for example EUR 1.25.",
+      "sectionUnavailable": "{section} could not be loaded.",
+      "staleData": "Showing the last loaded data. Refresh before making changes.",
+      "retrySection": "Retry {section}",
+      "materialMismatch": "The material details do not match the selection. Reload the details before recording stock changes."
     },
     "deliveryNav": "Delivery",
     "paymentSettingsNav": "Payments",
@@ -2392,7 +2779,8 @@
       "discountPercentRange": "Discount must be between 1 and 99",
       "discountWindowOrder": "Discount start must be before the end",
       "discountPercentRequired": "Enter a discount percent when setting a schedule",
-      "safetyTextTooLong": "Safety and care text must be 2000 characters or fewer"
+      "safetyTextTooLong": "Safety and care text must be 2000 characters or fewer",
+      "numberConstraint": "Enter a valid value within the field’s limits."
     },
     "errors": {
       "saveProduct": "Failed to save product",
@@ -2420,6 +2808,7 @@
       "trackingRequired": "Tracking number is required"
     },
     "taxonomy": {
+      "shopOrderHelp": "This order controls how product types appear in the shop. Customers can still sort by price, newest or name.",
       "navLabel": "Taxonomy",
       "title": "Taxonomy",
       "subtitle": "Edit product types, categories, and labels.",
@@ -2450,7 +2839,8 @@
       "renameEnPrompt": "New English name:",
       "renameBgPrompt": "New Bulgarian name (leave blank for none):",
       "deleteConfirm": "Delete \"{name}\"? This cannot be undone.",
-      "inUse": "\"{name}\" is still used by products. Reassign or deactivate it instead of deleting."
+      "inUse": "\"{name}\" is still used by products. Reassign or deactivate it instead of deleting.",
+      "tableLabel": "Taxonomy terms"
     },
     "faq": {
       "title": "FAQ",
@@ -2508,7 +2898,29 @@
       "body": "Body",
       "modelFormTitle": "Form title",
       "modelFormIntro": "Form intro",
-      "modelFormLines": "Form lines"
+      "modelFormLines": "Form lines",
+      "workspacePage": "Page",
+      "workspaceEditTarget": "Edit target",
+      "workspaceLegal": "Legal copy workspace",
+      "workspaceSections": "Sections",
+      "workspaceParagraphs": "Paragraphs",
+      "workspacePublicCopy": "public copy",
+      "workspaceFormLines": "Form lines",
+      "workspaceWithdrawal": "withdrawal form",
+      "workspaceGaps": "Translation gaps",
+      "workspaceReview": "need review",
+      "workspaceTotal": "{count} total",
+      "workspaceParagraphCount": "{count, plural, one {# paragraph} other {# paragraphs}}",
+      "workspaceFormLineCount": "{count, plural, one {# form line} other {# form lines}}",
+      "workspaceTargetGaps": "{title} translation gaps",
+      "pageSaved": "Submitted page changes saved.",
+      "sectionSaved": "Submitted changes for {title} saved.",
+      "workspaceSectionGroup": "Terms sections",
+      "workspaceBlocks": "legal blocks",
+      "workspaceSummary": "SEO, hero, policy links, and navigation labels",
+      "workspacePageDetails": "SEO, hero, related policy links, and page navigation labels.",
+      "workspacePageCount": "SEO, hero, links",
+      "workspaceAllGaps": "Terms translation gaps"
     },
     "privacy": {
       "title": "Privacy",
@@ -2530,7 +2942,33 @@
       "controllerTitle": "Controller details title",
       "sectionTitle": "Section title",
       "sectionNav": "Menu label",
-      "body": "Body"
+      "body": "Body",
+      "workspacePage": "Page",
+      "workspaceEditTarget": "Edit target",
+      "workspaceLegal": "Legal copy workspace",
+      "workspaceSections": "Sections",
+      "workspaceParagraphs": "Paragraphs",
+      "workspacePublicCopy": "public copy",
+      "workspaceFormLines": "Form lines",
+      "workspaceWithdrawal": "withdrawal form",
+      "workspaceGaps": "Translation gaps",
+      "workspaceReview": "need review",
+      "workspaceTotal": "{count} total",
+      "workspaceParagraphCount": "{count, plural, one {# paragraph} other {# paragraphs}}",
+      "workspaceFormLineCount": "{count, plural, one {# form line} other {# form lines}}",
+      "workspaceTargetGaps": "{title} translation gaps",
+      "pageSaved": "Submitted page changes saved.",
+      "sectionSaved": "Submitted changes for {title} saved.",
+      "workspaceSectionGroup": "Privacy sections",
+      "workspaceBlocks": "privacy blocks",
+      "workspaceSummary": "SEO, hero, date, and controller labels",
+      "workspacePageDetails": "SEO, hero, date, and controller labels for the public privacy page.",
+      "workspacePageCount": "SEO, hero, controller",
+      "workspaceAllGaps": "Privacy translation gaps",
+      "workspaceController": "Controller",
+      "workspaceSet": "Set",
+      "workspaceMissing": "Missing",
+      "workspacePageDetail": "page detail"
     },
     "cookies": {
       "title": "Cookies",
@@ -2566,7 +3004,35 @@
       "observedOn": "Observed on",
       "autoDetected": "Auto-detected",
       "manualRow": "Manual row",
-      "unknown": "Unknown"
+      "unknown": "Unknown",
+      "workspacePage": "Page",
+      "workspaceEditTarget": "Edit target",
+      "workspaceLegal": "Legal copy workspace",
+      "workspaceSections": "Sections",
+      "workspaceParagraphs": "Paragraphs",
+      "workspacePublicCopy": "public copy",
+      "workspaceFormLines": "Form lines",
+      "workspaceWithdrawal": "withdrawal form",
+      "workspaceGaps": "Translation gaps",
+      "workspaceReview": "need review",
+      "workspaceTotal": "{count} total",
+      "workspaceParagraphCount": "{count, plural, one {# paragraph} other {# paragraphs}}",
+      "workspaceFormLineCount": "{count, plural, one {# form line} other {# form lines}}",
+      "workspaceTargetGaps": "{title} translation gaps",
+      "pageSaved": "Submitted page changes saved.",
+      "sectionSaved": "Submitted changes for {title} saved.",
+      "workspaceSectionGroup": "Policy sections",
+      "workspaceBlocks": "policy blocks",
+      "workspaceSummary": "SEO, hero, inventory labels, and table headers",
+      "workspacePageDetails": "SEO, hero, date, inventory labels, and table headers for the public cookie page.",
+      "workspacePageCount": "SEO, hero, table headers",
+      "workspaceAllGaps": "Cookies translation gaps",
+      "workspaceInventory": "Inventory",
+      "workspaceCookieRows": "cookie rows",
+      "workspaceActive": "Active",
+      "workspaceCurrentlyListed": "currently listed",
+      "workspaceRows": "{count, plural, one {# row} other {# rows}}",
+      "workspaceInventorySummary": "{count, plural, one {# row} other {# rows}} · {active} active"
     },
     "legal": {
       "title": "Legal identity",
@@ -2589,7 +3055,8 @@
       "country": "Country",
       "contactEmail": "Contact email",
       "currency": "Currency",
-      "reviewed": "Reviewed"
+      "reviewed": "Reviewed",
+      "profileSaved": "Submitted legal identity saved."
     },
     "productType": "Product type",
     "selectProductType": "Select product type...",
@@ -2737,7 +3204,9 @@
         "removed": "Removed"
       },
       "confirmDeleteTitle": "Delete campaign?",
-      "filterRequired": "Select at least one filter criterion."
+      "filterRequired": "Select at least one filter criterion.",
+      "productsLoadError": "Products could not be loaded. Try again.",
+      "noProductMatches": "No matching products on this page."
     },
     "safetySectionTitle": "Product safety",
     "safetySectionHelp": "Optional safety and care text shown on the product page.",
@@ -2833,6 +3302,14 @@
       "events": {
         "title": "Recent history",
         "empty": "No Speedy operation events yet."
+      },
+      "selectShipment": "Select shipment {shipment} for order {order}",
+      "columns": {
+        "order": "Order",
+        "customer": "Customer",
+        "shipment": "Shipment",
+        "status": "Status",
+        "actions": "Actions"
       }
     },
     "econt": {
@@ -2968,6 +3445,652 @@
         "statusNotSupported": "Order status is not supported for label creation.",
         "unknown": "Unknown blocker. Check order and Econt settings."
       }
+    },
+    "moreInfoAbout": "More information about {field}",
+    "operationalTerms": {
+      "unreviewed": "Not reviewed",
+      "review_required": "Review required",
+      "not_required": "Not required",
+      "not_applicable": "Not applicable",
+      "ready": "Ready",
+      "blocked": "Blocked",
+      "missing": "Missing",
+      "recorded": "Recorded",
+      "matched": "Matched",
+      "unmatched": "Not matched",
+      "mismatch": "Mismatch",
+      "pending": "Pending",
+      "settled": "Settled",
+      "unknown": "Unknown",
+      "not_registered": "Not registered",
+      "registered": "Registered",
+      "oss_registered": "OSS registered",
+      "external_reference": "External document reference",
+      "app_invoice_reference": "Application invoice reference",
+      "fiscal_device_reference": "Fiscal device reference",
+      "alternative_sales_document": "Alternative sales document",
+      "not_configured": "Not configured",
+      "warn": "Warn",
+      "block": "Block",
+      "manual_snapshot": "Manual cost snapshot",
+      "recipe_bom": "Recipe / bill of materials",
+      "imported_estimate": "Imported estimate",
+      "none": "None",
+      "warning": "Warning",
+      "blocking": "Blocking",
+      "open": "Open",
+      "review": "Under review",
+      "closed": "Closed",
+      "exported": "Exported",
+      "accepted": "Accepted",
+      "reopened": "Reopened",
+      "resolved": "Resolved",
+      "waived": "Waived",
+      "invoice": "Invoice",
+      "credit_note": "Credit note",
+      "fiscal_receipt": "Fiscal receipt",
+      "external_document": "External document",
+      "draft": "Draft",
+      "void": "Voided",
+      "corrected": "Corrected",
+      "unpaid": "Unpaid",
+      "paid": "Paid",
+      "partially_paid": "Partially paid",
+      "reimbursed": "Reimbursed",
+      "cancelled": "Cancelled",
+      "reviewed": "Reviewed",
+      "missing_document": "Missing document",
+      "rejected": "Rejected",
+      "estimate": "Estimate",
+      "accountant_reviewed": "Reviewed by accountant",
+      "archived": "Archived",
+      "material": "Material",
+      "finished_good": "Finished product",
+      "packaging": "Packaging",
+      "labor": "Labor",
+      "overhead": "Overhead",
+      "waste": "Waste",
+      "other": "Other",
+      "order": "Order",
+      "order_line": "Order item",
+      "shipping": "Shipping",
+      "refund_reversal": "Refund reversal",
+      "payment": "Payment",
+      "refund": "Refund",
+      "card": "Card",
+      "cod": "Cash on delivery",
+      "cod_pending": "Awaiting cash on delivery",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "issued": "Issued",
+      "partially_issued": "Partially issued",
+      "reversed": "Reversed",
+      "insufficient_stock": "Insufficient stock",
+      "missing_cost": "Missing cost",
+      "missing_valuation": "Missing valuation",
+      "fifo": "First in, first out (FIFO)",
+      "weighted_average": "Weighted average",
+      "moving_average": "Moving average",
+      "specific_identification": "Specific identification",
+      "official": "Official",
+      "estimate_only": "Estimate only",
+      "admin": "Administrator",
+      "customer": "Customer",
+      "courier": "Courier",
+      "system": "System",
+      "manual": "Manual",
+      "webhook": "Automatic notification",
+      "en": "English",
+      "bg": "Bulgarian",
+      "missing_document_reference": "Missing document reference",
+      "unresolved_exception": "Unresolved exception",
+      "payout_mismatch": "Payout mismatch",
+      "cod_settlement_pending": "Cash on delivery settlement pending",
+      "refund_document_missing": "Missing refund document",
+      "vat_review_required": "VAT review required",
+      "missing_inventory_movement": "Missing stock movement",
+      "missing_product_cost": "Missing product cost",
+      "missing_batch_reference": "Missing production batch",
+      "return_inventory_review_pending": "Returned stock awaiting review",
+      "seller_profile_unreviewed": "Seller profile not reviewed",
+      "vat_settings_unreviewed": "VAT settings not reviewed",
+      "vat_mode_unknown": "Unknown VAT status",
+      "fiscal_document_mode_not_configured": "Fiscal documents not configured",
+      "expense_missing_document": "Missing expense document",
+      "receipt": "Receipt",
+      "adjustment": "Adjustment",
+      "opening_balance": "Opening balance",
+      "production_issue": "Production material issue",
+      "production_receipt": "Production receipt",
+      "sale_issue": "Sale issue",
+      "return_receipt": "Return receipt",
+      "writeoff": "Write-off",
+      "reversal": "Reversal",
+      "awaiting_production": "Awaiting production",
+      "vat_fiscal_settings_unreviewed": "VAT and fiscal settings not reviewed",
+      "unsettled": "Awaiting settlement"
+    },
+    "orderResultsRange": "Showing {from}–{to} of {total} orders",
+    "orderPagePosition": "Page {page} of {pages}",
+    "previousPage": "Previous",
+    "nextPage": "Next",
+    "retry": "Try again",
+    "ordersPagination": "Order pages",
+    "contentHome": {
+      "loadingHomepageContent": "Loading homepage content...",
+      "homepageBuilder": "Homepage builder",
+      "homepage": "Homepage",
+      "editPublicHomepageSectionsImagesOrderingPublishStateAndTranslations": "Edit public homepage sections, images, ordering, publish state, and translations.",
+      "viewHomepage": "View homepage",
+      "siteMedia": "Site media",
+      "sections": "Sections",
+      "published": "published",
+      "items": "Items",
+      "translationGaps": "Translation gaps",
+      "homepageTranslationGaps": "Homepage translation gaps",
+      "needReview": "need review",
+      "pageSections": "Page sections",
+      "total": "total",
+      "publishedText": "Published",
+      "hidden": "Hidden",
+      "orderAndVisibilityForThisPublicHomepageSection": "Order and visibility for this public homepage section.",
+      "addItem": "Add item",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "english": "English",
+      "primaryCustomerCopy": "Primary customer copy",
+      "heading": "Heading",
+      "subheading": "Subheading",
+      "body": "Body",
+      "ctaLabelEn": "CTA label EN",
+      "bulgarian": "Bulgarian",
+      "customerCopyFallbackUsesEnglishWhenEmpty": "Customer copy fallback uses English when empty",
+      "ctaLabelBg": "CTA label (Bulgarian)",
+      "ctaHref": "CTA href",
+      "saveContent": "Save content",
+      "thisSectionDoesNotUseChildItems": "This section does not use child items.",
+      "addEditHideReorderAndUploadItemImages": "Add, edit, hide, reorder, and upload item images.",
+      "newItem": "New item",
+      "deleteItem": "Delete item",
+      "editItem": "Edit item",
+      "primaryItemText": "Primary item text",
+      "title": "Title",
+      "text": "Text",
+      "fallbackUsesEnglishWhenEmpty": "Fallback uses English when empty",
+      "linkHref": "Link href",
+      "saveItem": "Save item",
+      "cancel": "Cancel",
+      "visibility": "Visibility",
+      "hiddenSectionsStayInAdminButCustomersDoNotSeeThemOnTheHomepage": "Hidden sections stay in admin, but customers do not see them on the homepage.",
+      "order": "Order",
+      "moveThisSectionUpOrDownInThePublicHomepageFlow": "Move this section up or down in the public homepage flow.",
+      "image": "Image",
+      "uploadASectionOrItemImageEmptyImagesFallBackToSiteMediaWhereSupported": "Upload a section or item image. Empty images fall back to Site media where supported.",
+      "upload": "Upload",
+      "clear": "Clear",
+      "saveError": "Could not save this change. Your unsaved text has been kept.",
+      "loadError": "Could not load editor content.",
+      "orderSaved": "Order saved.",
+      "sectionHidden": "Section hidden.",
+      "sectionPublished": "Section published.",
+      "itemHidden": "Item hidden.",
+      "itemPublished": "Item published.",
+      "itemDeleted": "Item deleted.",
+      "itemSaved": "Item content saved.",
+      "contentSaved": "Section content saved.",
+      "itemCreated": "Item created.",
+      "imageSaved": "Image updated.",
+      "content": "Content",
+      "visibilityOrder": "Visibility & order",
+      "hideSection": "Hide section",
+      "publishSection": "Publish section",
+      "hide": "Hide",
+      "publish": "Publish",
+      "close": "Close",
+      "edit": "Edit",
+      "publishedStatus": "Published",
+      "hiddenStatus": "Hidden",
+      "gapsFor": "Translation gaps: {name}",
+      "itemNumber": "Item {number}",
+      "totalCount": "{count} total",
+      "sectionSaved": "Section settings saved.",
+      "sectionSettings": "Section settings",
+      "questions": "Questions",
+      "partialOrderError": "Some order changes failed. Successful changes are shown; your unsaved text has been kept.",
+      "publishedCount": "{published}/{total} published",
+      "questionCount": "{count, plural, one {# question} other {# questions}}",
+      "gapField": "{name} > {field}",
+      "editorTabs": "Homepage editor sections",
+      "sectionType": {
+        "hero": "Hero",
+        "featured_products": "Featured products",
+        "text_image": "Story with image",
+        "text_band": "Text band",
+        "cards": "Cards",
+        "timeline": "Timeline",
+        "collections": "Collections",
+        "category_links": "Dynamic categories",
+        "cta_band": "CTA band"
+      },
+      "headingEn": "Heading (English)",
+      "headingBg": "Heading (Bulgarian)",
+      "subheadingEn": "Subheading (English)",
+      "subheadingBg": "Subheading (Bulgarian)",
+      "bodyEn": "Body (English)",
+      "bodyBg": "Body (Bulgarian)",
+      "titleEn": "Title (English)",
+      "titleBg": "Title (Bulgarian)",
+      "textEn": "Text (English)",
+      "textBg": "Text (Bulgarian)",
+      "questionBg": "Question (Bulgarian)",
+      "answerBg": "Answer (Bulgarian)"
+    },
+    "contentAbout": {
+      "loadingAtelierContent": "Loading atelier content...",
+      "pageBuilder": "Page builder",
+      "atelierStory": "Atelier story",
+      "editOnePublicPageSectionAtATimeKeepEnglishAndBulgarianCopyAlignedBeforePublishing": "Edit one public page section at a time. Keep English and Bulgarian copy aligned before publishing.",
+      "previewPage": "Preview page",
+      "editMedia": "Edit media",
+      "sections": "Sections",
+      "published": "published",
+      "translationGaps": "Translation gaps",
+      "atelierTranslationGaps": "Atelier translation gaps",
+      "needReview": "need review",
+      "storyItems": "Story items",
+      "cardsAndSteps": "cards and steps",
+      "images": "Images",
+      "sectionOrItemPhotos": "section or item photos",
+      "pagePart": "Page part",
+      "pageSections": "Page sections",
+      "total": "total",
+      "publishedText": "Published",
+      "hidden": "Hidden",
+      "item": "item",
+      "pageParts": "Page parts",
+      "content": "Content",
+      "order": "Order",
+      "section": "section",
+      "orderAndVisibilityForThisPublicSection": "Order and visibility for this public section.",
+      "add": "Add",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "english": "English",
+      "primaryCustomerCopy": "Primary customer copy",
+      "heading": "Heading",
+      "subheading": "Subheading",
+      "body": "Body",
+      "bulgarian": "Bulgarian",
+      "keepCloseToTheEnglishMeaning": "Keep close to the English meaning",
+      "callToAction": "Call to action",
+      "ctaLabelEn": "CTA label EN",
+      "ctaLabelBg": "CTA label (Bulgarian)",
+      "ctaHref": "CTA href",
+      "sectionImage": "Section image",
+      "useThisForSectionSpecificPhotosSharedFallbackImagesLiveInSiteMedia": "Use this for section-specific photos. Shared fallback images live in Site media.",
+      "openMediaLibrary": "Open media library",
+      "saveContent": "Save content",
+      "thisSectionTypeDoesNotUseCardsCollectionLinksOrTimelineSteps": "This section type does not use cards, collection links, or timeline steps.",
+      "edit": "Edit",
+      "oneAtATime": "one at a time.",
+      "no": "No",
+      "yet": "yet.",
+      "up": "Up",
+      "down": "Down",
+      "saveItem": "Save item",
+      "dragToRepositionZoomOrRotateTheFrameMatchesThePublicItemCardPreview": "Drag to reposition, zoom, or rotate. The frame matches the public item card preview.",
+      "new": "New",
+      "cancel": "Cancel",
+      "titleEn": "Title (English)",
+      "titleBg": "Title (Bulgarian)",
+      "textEn": "Text (English)",
+      "textBg": "Text (Bulgarian)",
+      "create": "Create",
+      "visibility": "Visibility",
+      "hiddenSectionsStayInTheAdminButCustomersDoNotSeeThemOnThePublicAtelierPage": "Hidden sections stay in the admin, but customers do not see them on the public Atelier page.",
+      "moveThisSectionUpOrDownInThePublicPageFlow": "Move this section up or down in the public page flow.",
+      "details": "Details",
+      "slug": "Slug",
+      "type": "Type",
+      "sortOrder": "Sort order",
+      "itemTextShownToCustomers": "Item text shown to customers",
+      "title": "Title",
+      "text": "Text",
+      "matchingTranslation": "Matching translation",
+      "productFilterTarget": "Product filter target",
+      "customLink": "Custom link",
+      "productTypes": "Product types",
+      "categories": "Categories",
+      "labels": "Labels",
+      "linkHref": "Link href",
+      "noImage": "No image",
+      "upload": "Upload",
+      "clearImage": "Clear image",
+      "saveError": "Could not save this change. Your unsaved text has been kept.",
+      "loadError": "Could not load editor content.",
+      "orderSaved": "Order saved.",
+      "sectionHidden": "Section hidden.",
+      "sectionPublished": "Section published.",
+      "itemHidden": "Item hidden.",
+      "itemPublished": "Item published.",
+      "itemDeleted": "Item deleted.",
+      "itemSaved": "Item content saved.",
+      "contentSaved": "Section content saved.",
+      "itemCreated": "Item created.",
+      "imageSaved": "Image updated.",
+      "items": "Items",
+      "visibilityOrder": "Visibility & order",
+      "hideSection": "Hide section",
+      "publishSection": "Publish section",
+      "hide": "Hide",
+      "publish": "Publish",
+      "close": "Close",
+      "publishedStatus": "Published",
+      "hiddenStatus": "Hidden",
+      "gapsFor": "Translation gaps: {name}",
+      "itemNumber": "Item {number}",
+      "totalCount": "{count} total",
+      "sectionSaved": "Section settings saved.",
+      "sectionSettings": "Section settings",
+      "questions": "Questions",
+      "partialOrderError": "Some order changes failed. Successful changes are shown; your unsaved text has been kept.",
+      "publishedCount": "{published}/{total} published",
+      "questionCount": "{count, plural, one {# question} other {# questions}}",
+      "gapField": "{name} > {field}",
+      "editorTabs": "Atelier editor sections",
+      "sectionType": {
+        "hero": "Hero",
+        "text_image": "Story with image",
+        "text_band": "Text band",
+        "cards": "Cards",
+        "timeline": "Timeline",
+        "collections": "Collections",
+        "cta_band": "CTA band"
+      },
+      "headingEn": "Heading (English)",
+      "headingBg": "Heading (Bulgarian)",
+      "subheadingEn": "Subheading (English)",
+      "subheadingBg": "Subheading (Bulgarian)",
+      "bodyEn": "Body (English)",
+      "bodyBg": "Body (Bulgarian)",
+      "labelLinkWarning": "{slug} is a product label. Use /products?labels={slug} so customers see that collection.",
+      "categoryLinkWarning": "{slug} is not an active product category.",
+      "labelsLinkWarning": "Inactive product labels: {slugs}.",
+      "typeLinkWarning": "{slug} is not an active product type.",
+      "addKind": "Add {kind}",
+      "newKind": "New {kind}",
+      "createKind": "Create {kind}",
+      "editKind": "Edit {kind} one at a time.",
+      "emptyKind": "No {kind} yet.",
+      "sectionTypeLabel": "{type} section",
+      "sortVisibility": "Sort {order} · {visibility}",
+      "deleteItemNumber": "Delete item #{number}",
+      "adjustImage": "Adjust {name} image",
+      "sectionCropHint": "Drag to reposition, zoom, or rotate. The frame matches the {name} layout on the public Atelier page.",
+      "itemCount": "{count, plural, one {# item} other {# items}}",
+      "itemKinds": {
+        "hero": {
+          "plural": "Items",
+          "singular": "item"
+        },
+        "text_image": {
+          "plural": "Items",
+          "singular": "item"
+        },
+        "text_band": {
+          "plural": "Items",
+          "singular": "item"
+        },
+        "cards": {
+          "plural": "Cards",
+          "singular": "card"
+        },
+        "timeline": {
+          "plural": "Timeline steps",
+          "singular": "step"
+        },
+        "collections": {
+          "plural": "Collection links",
+          "singular": "link"
+        },
+        "cta_band": {
+          "plural": "Items",
+          "singular": "item"
+        }
+      },
+      "questionBg": "Question (Bulgarian)",
+      "answerBg": "Answer (Bulgarian)"
+    },
+    "contentFaq": {
+      "questionWorkspace": "Question workspace",
+      "sections": "Sections",
+      "categories": "categories",
+      "questions": "Questions",
+      "total": "total",
+      "published": "Published",
+      "visible": "visible",
+      "translationGaps": "Translation gaps",
+      "faqTranslationGaps": "FAQ translation gaps",
+      "needReview": "need review",
+      "faqPart": "FAQ part",
+      "faqSections": "FAQ sections",
+      "question": "question",
+      "openOneQuestionToEditItsBilingualAnswer": "Open one question to edit its bilingual answer.",
+      "cancel": "Cancel",
+      "publishedText": "published",
+      "faqParts": "FAQ parts",
+      "settings": "Settings",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "english": "English",
+      "bulgarian": "Bulgarian",
+      "saveError": "Could not save this change. Your unsaved text has been kept.",
+      "loadError": "Could not load editor content.",
+      "orderSaved": "Order saved.",
+      "sectionHidden": "Section hidden.",
+      "sectionPublished": "Section published.",
+      "itemHidden": "Item hidden.",
+      "itemPublished": "Item published.",
+      "itemDeleted": "Item deleted.",
+      "itemSaved": "Item content saved.",
+      "contentSaved": "Section content saved.",
+      "itemCreated": "Item created.",
+      "imageSaved": "Image updated.",
+      "content": "Content",
+      "items": "Items",
+      "visibilityOrder": "Visibility & order",
+      "hideSection": "Hide section",
+      "publishSection": "Publish section",
+      "hide": "Hide",
+      "publish": "Publish",
+      "close": "Close",
+      "edit": "Edit",
+      "publishedStatus": "Published",
+      "hiddenStatus": "Hidden",
+      "gapsFor": "Translation gaps: {name}",
+      "itemNumber": "Item {number}",
+      "totalCount": "{count} total",
+      "sectionSaved": "Section settings saved.",
+      "sectionSettings": "Section settings",
+      "partialOrderError": "Some order changes failed. Successful changes are shown; your unsaved text has been kept.",
+      "publishedCount": "{published}/{total} published",
+      "questionCount": "{count, plural, one {# question} other {# questions}}",
+      "gapField": "{name} > {field}",
+      "editorTabs": "FAQ editor sections",
+      "headingBg": "Heading (Bulgarian)",
+      "subheadingBg": "Subheading (Bulgarian)",
+      "bodyBg": "Body (Bulgarian)",
+      "ctaLabelBg": "CTA label (Bulgarian)",
+      "titleBg": "Title (Bulgarian)",
+      "textBg": "Text (Bulgarian)",
+      "questionBg": "Question (Bulgarian)",
+      "answerBg": "Answer (Bulgarian)"
+    },
+    "contentSeo": {
+      "loading": "Loading SEO pages...",
+      "loadError": "Could not load SEO pages.",
+      "saveError": "Could not save changes. Your edits are retained.",
+      "pageSaved": "Submitted page changes saved.",
+      "questionSaved": "Submitted changes for question {number} saved.",
+      "workspace": "SEO landing pages",
+      "heading": "Handmade candles",
+      "description": "Edit the dedicated Google landing page copy, metadata, benefit bullets, and FAQ content.",
+      "viewEn": "View EN",
+      "viewBg": "View BG",
+      "pageCopy": "Page copy",
+      "published": "Published",
+      "saving": "Saving...",
+      "savePage": "Save page",
+      "faq": "FAQ",
+      "questionNumber": "Question {number}",
+      "saveQuestion": "Save question",
+      "english": "English",
+      "bulgarian": "Bulgarian",
+      "benefitsEN": "Benefits (English), one per line",
+      "benefitsBG": "Benefits (Bulgarian), one per line",
+      "metaTitleEN": "Meta title (English)",
+      "metaTitleBG": "Meta title (Bulgarian)",
+      "metaDescriptionEN": "Meta description (English)",
+      "metaDescriptionBG": "Meta description (Bulgarian)",
+      "eyebrowEN": "Eyebrow (English)",
+      "eyebrowBG": "Eyebrow (Bulgarian)",
+      "headingEN": "H1 (English)",
+      "headingBG": "H1 (Bulgarian)",
+      "introEN": "Intro (English)",
+      "introBG": "Intro (Bulgarian)",
+      "noteEN": "Custom note (English)",
+      "noteBG": "Custom note (Bulgarian)",
+      "productSectionTitleEN": "Product section title (English)",
+      "productSectionTitleBG": "Product section title (Bulgarian)",
+      "emptyStateEN": "Empty state (English)",
+      "emptyStateBG": "Empty state (Bulgarian)",
+      "buttonLabelEN": "Button label (English)",
+      "buttonLabelBG": "Button label (Bulgarian)",
+      "benefitsTitleEN": "Benefits title (English)",
+      "benefitsTitleBG": "Benefits title (Bulgarian)",
+      "faqTitleEN": "FAQ title (English)",
+      "faqTitleBG": "FAQ title (Bulgarian)",
+      "questionEN": "Question (English)",
+      "questionBG": "Question (Bulgarian)",
+      "answerEN": "Answer (English)",
+      "answerBG": "Answer (Bulgarian)"
+    },
+    "contentMedia": {
+      "title": "Site media",
+      "intro": "Manage storefront images, main page photos, and fallback photos with page previews.",
+      "loadError": "Could not load site media.",
+      "saveError": "Could not save this change. Your text edits are still available.",
+      "imageSaved": "Image updated: {name}.",
+      "imageCleared": "Image cleared: {name}.",
+      "textSaved": "Submitted card text saved: {name}.",
+      "mainImages": "Main page images",
+      "fallbackImages": "Fallback images",
+      "noImage": "No image set",
+      "custom": "Custom",
+      "default": "Default",
+      "empty": "Empty",
+      "usesFallback": "Uses fallback",
+      "upload": "Upload",
+      "uploadNamed": "Upload image: {name}",
+      "hidePreview": "Hide preview",
+      "preview": "Preview",
+      "saving": "Saving...",
+      "clear": "Clear {name}",
+      "adjust": "Adjust {name}",
+      "cropHint": "Drag to reposition, zoom, or rotate. The frame matches the {name} preview.",
+      "sectionImage": "{name} image",
+      "collectionCard": "Collection card: {name}",
+      "translationGaps": "{name} translation gaps",
+      "cardDescription": "Displayed on this collection card. When empty, it uses the shared collection image or fallback.",
+      "nameEn": "Name (English)",
+      "nameBg": "Name (Bulgarian)",
+      "descriptionEn": "Description (English)",
+      "descriptionBg": "Description (Bulgarian)",
+      "english": "English",
+      "bulgarian": "Bulgarian",
+      "link": "Link",
+      "saveText": "Save text",
+      "cardCropHint": "Drag to reposition, zoom, or rotate. The frame matches the collection card preview.",
+      "gapName": "Collection card > Name (Bulgarian)",
+      "gapDescription": "Collection card > Description (Bulgarian)",
+      "homeHeroDescription": "Displayed as the main homepage hero image. When empty, it uses the homepage hero media or fallback.",
+      "homeCollectionsDescription": "Used as the shared homepage collection-card image when an individual card has no image.",
+      "homeStoryDescription": "Displayed in this homepage image-and-text section. When empty, it uses the homepage story fallback.",
+      "atelierHeroDescription": "Displayed as the main Atelier hero image. When empty, it uses the Atelier hero fallback.",
+      "atelierCollectionsDescription": "Used as the shared collection-card image when an individual collection card has no image.",
+      "atelierStoryDescription": "Displayed in this Atelier image-and-text section. When empty, it uses that section fallback.",
+      "emptyPreview": "No image set for this slot.",
+      "heroEyebrow": "Hand-poured in small batches",
+      "heroCopy": "Handmade candles, soft scents, and gift-ready details.",
+      "atelierPreviewCopy": "A warm first impression for the story page.",
+      "storyTitle": "Our Story",
+      "storyPreviewCopy": "This is the common image-and-text treatment used across the Atelier page.",
+      "floral": "Floral",
+      "sculptural": "Sculptural",
+      "customCollection": "Custom",
+      "cardPreview": "Collection card preview.",
+      "notFound": "Page not found",
+      "errorPreviewCopy": "The image appears beside the recovery message.",
+      "storePage": "Store page",
+      "softSurface": "Soft page surface",
+      "backgroundPreviewCopy": "The texture sits behind normal page content and color layers.",
+      "pagePreview": "Page preview",
+      "catalog": {
+        "home_hero": {
+          "label": "Homepage hero image",
+          "description": "Optional direct hero photo. When empty, the homepage keeps using the featured product image."
+        },
+        "home_hero_fallback": {
+          "label": "Homepage hero fallback",
+          "description": "Used only when there is no direct hero image and no usable product image."
+        },
+        "home_text_image_fallback": {
+          "label": "Homepage story fallback",
+          "description": "Fallback image for editable homepage image-and-text sections."
+        },
+        "home_collections_fallback": {
+          "label": "Homepage collections fallback",
+          "description": "Fallback image for editable homepage collection cards."
+        },
+        "atelier_hero_fallback": {
+          "label": "Atelier hero fallback",
+          "description": "Fallback image for the Atelier hero section when that section has no uploaded image."
+        },
+        "atelier_story_fallback": {
+          "label": "Atelier story fallback",
+          "description": "Fallback image for the Atelier story section when that section has no uploaded image."
+        },
+        "atelier_atelier_fallback": {
+          "label": "Inside atelier fallback",
+          "description": "Fallback image for the Inside Atelier section when that section has no uploaded image."
+        },
+        "atelier_collections_fallback": {
+          "label": "Atelier collections fallback",
+          "description": "Fallback image for collection cards when an item has no uploaded image."
+        },
+        "atelier_process_fallback": {
+          "label": "Atelier process fallback",
+          "description": "Fallback image for the Atelier process section when that section has no uploaded image."
+        },
+        "error_page_image": {
+          "label": "Error page image",
+          "description": "Image shown beside error and recovery messages."
+        },
+        "page_background": {
+          "label": "Page background",
+          "description": "Background texture behind the storefront page content."
+        }
+      }
+    },
+    "cropError": "Could not prepare this image. Try again or cancel.",
+    "contentShared": {
+      "translationGaps": "Translation gaps",
+      "languagesReady": "EN/BG ready",
+      "gapCount": "{count, plural, one {# BG gap} other {# BG gaps}}",
+      "missingBulgarianFields": "Missing Bulgarian fields",
+      "fix": "Fix",
+      "missingBg": "Missing BG",
+      "dismiss": "Dismiss"
     }
   },
   "locale": {

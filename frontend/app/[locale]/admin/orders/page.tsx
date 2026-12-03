@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useRef, type CSSProperties } from "react";
+import { useCallback, useEffect, useState, useRef, type CSSProperties } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import {
@@ -13,6 +13,7 @@ import { useLocalizedError } from "@/lib/useLocalizedError";
 import { cn, formatPrice } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Portal } from "@/components/ui/Portal";
+import { useOperationalLabel } from "@/lib/useOperationalLabel";
 import {
   ShipOrderModal,
   type ShipTrackingInput,
@@ -154,36 +155,45 @@ function DropdownMenu<Value extends string>({
   const [isOpen, setIsOpen] = useState(false);
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [menuElement, setMenuElement] = useState<HTMLDivElement | null>(null);
+  const attachMenu = useCallback((element: HTMLDivElement | null) => {
+    menuRef.current = element;
+    setMenuElement(element);
+  }, []);
+  const openAtEnd = useRef(false);
 
   useEffect(() => {
     if (disabled) setIsOpen(false);
   }, [disabled]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !menuElement) return;
 
     function updateMenuPosition() {
       const trigger = triggerRef.current;
       if (!trigger) return;
 
       const rect = trigger.getBoundingClientRect();
-      const menuWidth = rect.width;
-      const menuHeight = Math.min(options.length * 40 + 12, 260);
-      const viewportWidth = window.innerWidth || menuWidth;
+      const viewportWidth = window.innerWidth || rect.width;
       const viewportHeight = window.innerHeight || 720;
-      const left = Math.min(
-        Math.max(8, rect.left),
-        Math.max(8, viewportWidth - menuWidth - 8)
-      );
-      const shouldOpenUp = rect.bottom + menuHeight > viewportHeight && rect.top > menuHeight;
-      const top = shouldOpenUp ? rect.top - menuHeight + 1 : rect.bottom - 1;
-
+      const menuWidth = Math.min(rect.width, Math.max(0, viewportWidth - 16));
+      const menu = menuRef.current;
+      const height = menu ? menu.scrollHeight + menu.offsetHeight - menu.clientHeight : 260;
+      const anchorTop = Math.max(8, Math.min(rect.top, viewportHeight - 8));
+      const anchorBottom = Math.max(8, Math.min(rect.bottom, viewportHeight - 8));
+      const below = Math.max(0, viewportHeight - anchorBottom - 8);
+      const above = Math.max(0, anchorTop - 8);
+      const openUp = height > below && above > below;
+      const available = openUp ? above : below;
+      const menuHeight = Math.min(height, available);
       setMenuStyle({
-        left,
+        left: Math.max(8, Math.min(rect.left, viewportWidth - menuWidth - 8)),
         position: "fixed",
-        top: Math.max(8, top),
+        top: openUp ? Math.max(8, anchorTop - menuHeight) : anchorBottom,
         width: menuWidth,
+        maxHeight: available,
+        overflowY: "auto",
       });
     }
 
@@ -203,18 +213,30 @@ function DropdownMenu<Value extends string>({
     }
 
     updateMenuPosition();
+    // Start only after the portal attaches its DOM; an opening frame can happen
+    // before Portal mounts, especially when rendering is delayed.
+    const focusFrame = requestAnimationFrame(() => {
+      updateMenuPosition();
+      const buttons = menuRef.current?.querySelectorAll<HTMLButtonElement>("button");
+      if (!buttons?.length) return;
+      const selected = Array.from(buttons).find((button) => button.dataset.value === selectedValue);
+      const target = selected ?? buttons[openAtEnd.current ? buttons.length - 1 : 0];
+      target?.focus();
+      target?.scrollIntoView?.({ block: "nearest" });
+    });
     document.addEventListener("mousedown", handlePointerDown);
     document.addEventListener("keydown", handleKeyDown);
     window.addEventListener("resize", updateMenuPosition);
     window.addEventListener("scroll", updateMenuPosition, true);
 
     return () => {
+      cancelAnimationFrame(focusFrame);
       document.removeEventListener("mousedown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("resize", updateMenuPosition);
       window.removeEventListener("scroll", updateMenuPosition, true);
     };
-  }, [isOpen, options.length]);
+  }, [isOpen, menuElement, options.length, selectedValue]);
 
   return (
     <div className={cn("inline-flex", containerClassName)}>
@@ -225,7 +247,17 @@ function DropdownMenu<Value extends string>({
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-label={ariaLabel}
-        onClick={() => setIsOpen((open) => !open)}
+        onClick={() => {
+          openAtEnd.current = false;
+          setIsOpen((open) => !open);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            openAtEnd.current = event.key === "ArrowUp";
+            setIsOpen(true);
+          }
+        }}
         className={cn(
           buttonClassName,
           disabled && "cursor-not-allowed opacity-50",
@@ -247,21 +279,50 @@ function DropdownMenu<Value extends string>({
       {isOpen && (
         <Portal>
           <div
-            ref={menuRef}
+            ref={attachMenu}
             role="menu"
             aria-label={ariaLabel}
             style={menuStyle}
+            onKeyDown={(event) => {
+              const buttons = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? []);
+              const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+              let next = index;
+              if (event.key === "ArrowDown") next = (index + 1) % buttons.length;
+              else if (event.key === "ArrowUp") next = (index - 1 + buttons.length) % buttons.length;
+              else if (event.key === "Home") next = 0;
+              else if (event.key === "End") next = buttons.length - 1;
+              else if (event.key === "Tab") {
+                event.preventDefault();
+                const focusable = Array.from(document.querySelectorAll<HTMLElement>(
+                  'a[href], button, input, select, textarea, [tabindex]'
+                )).filter((element) => element.tabIndex >= 0
+                  && !element.matches(":disabled")
+                  && !menuRef.current?.contains(element)
+                  && !element.closest("[hidden], [inert]")
+                  && getComputedStyle(element).display !== "none"
+                  && getComputedStyle(element).visibility !== "hidden");
+                const triggerIndex = focusable.indexOf(triggerRef.current!);
+                setIsOpen(false);
+                (focusable[triggerIndex + (event.shiftKey ? -1 : 1)] ?? triggerRef.current)?.focus();
+                return;
+              } else return;
+              event.preventDefault();
+              buttons[next]?.focus();
+              buttons[next]?.scrollIntoView?.({ block: "nearest" });
+            }}
             className="z-50 overflow-hidden rounded-b-brand border border-soft-brown/35 bg-warm-ivory py-1 shadow-xl ring-1 ring-charcoal/5"
           >
             {options.map((option) => (
               <button
                 key={option.value || "all"}
                 type="button"
+                tabIndex={-1}
                 role={selectedValue === undefined ? "menuitem" : "menuitemradio"}
                 aria-checked={selectedValue === undefined ? undefined : selectedValue === option.value}
                 data-value={option.value}
                 onClick={() => {
                   setIsOpen(false);
+                  triggerRef.current?.focus();
                   onSelect(option.value);
                 }}
                 className={cn(
@@ -375,54 +436,17 @@ function maskEmail(email: string): string {
   return `${visible}***@${domain}`;
 }
 
-function orderMatchesSearch(order: OrderResponse, query: string): boolean {
-  const normalizedQuery = query.trim().toLowerCase();
-  if (!normalizedQuery) return true;
-
-  const deliveryDetails = order.delivery_details;
-  const deliveryText = deliveryDetails
-    ? Object.values(deliveryDetails)
-        .filter((value): value is string | number =>
-          typeof value === "string" || typeof value === "number"
-        )
-        .join(" ")
-    : "";
-
-  return [
-    order.id,
-    order.order_number,
-    order.customer_email,
-    order.customer_name,
-    order.status,
-    order.payment_status,
-    order.payment_method,
-    deliveryText,
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase()
-    .includes(normalizedQuery);
-}
-
-function orderMatchesDateRange(order: OrderResponse, range: DateRangeFilter): boolean {
-  if (!range) return true;
-
-  const createdAt = new Date(order.created_at);
-  if (Number.isNaN(createdAt.getTime())) return true;
-
-  const now = new Date();
+function orderDateBounds(range: DateRangeFilter): { createdFrom?: string; createdBefore?: string } {
+  if (!range) return {};
+  const start = new Date();
   if (range === "today") {
-    return (
-      createdAt.getFullYear() === now.getFullYear() &&
-      createdAt.getMonth() === now.getMonth() &&
-      createdAt.getDate() === now.getDate()
-    );
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    return { createdFrom: start.toISOString(), createdBefore: end.toISOString() };
   }
-
-  const days = range === "last_7_days" ? 7 : 30;
-  const cutoff = new Date(now);
-  cutoff.setDate(now.getDate() - days);
-  return createdAt >= cutoff;
+  start.setDate(start.getDate() - (range === "last_7_days" ? 7 : 30));
+  return { createdFrom: start.toISOString() };
 }
 
 export default function AdminOrdersPage() {
@@ -432,11 +456,18 @@ export default function AdminOrdersPage() {
   const tMethod = useTranslations("checkout.delivery.method");
   const tCourier = useTranslations("checkout.delivery.courier");
   const tDisplay = useTranslations("checkout.delivery.display");
+  const operationalLabel = useOperationalLabel();
   const locale = useLocale();
   const getLocalizedError = useLocalizedError();
   const [orders, setOrders] = useState<OrderResponse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [reloadToken, setReloadToken] = useState(0);
+  const [loadedQuery, setLoadedQuery] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const requestGeneration = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [orderView, setOrderView] = useState<OrderView>("all");
   const [orderSearch, setOrderSearch] = useState("");
@@ -449,17 +480,27 @@ export default function AdminOrdersPage() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   // Order awaiting the shipping form (tracking is required before we ship).
   const [shippingOrder, setShippingOrder] = useState<OrderResponse | null>(null);
-  const isInitialLoad = useRef(true);
+  const queryKey = JSON.stringify([page, orderSearch.trim(), dateRangeFilter, statusFilter,
+    paymentStatusFilter, paymentMethodFilter, accountingFilter]);
+  const isCurrentQuery = loadedQuery === queryKey;
+  const displayedOrders = isCurrentQuery ? orders : [];
+  const pageCount = Math.max(1, Math.ceil(total / 100));
 
-  const displayedOrders = useMemo(
-    () =>
-      orders.filter(
-        (order) =>
-          orderMatchesSearch(order, orderSearch) &&
-          orderMatchesDateRange(order, dateRangeFilter)
-      ),
-    [orders, orderSearch, dateRangeFilter]
-  );
+  // Invalidate synchronously in event handlers, including the debounce window.
+  function invalidateQuery(resetPage = true) {
+    requestGeneration.current += 1;
+    setReloadToken((value) => value + 1);
+    setIsLoading(true);
+    setLoadFailed(false);
+    setError(null);
+    setShippingOrder(null);
+    if (resetPage) setPage(1);
+  }
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(orderSearch.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [orderSearch]);
 
   const isPresetView = orderView !== "all" && orderView !== "custom";
   const activeFilterLabels = [
@@ -506,6 +547,7 @@ export default function AdminOrdersPage() {
   }));
 
   function handleViewChange(view: Exclude<OrderView, "custom">) {
+    invalidateQuery();
     setOrderView(view);
     setStatusFilter("");
     setPaymentStatusFilter("");
@@ -524,6 +566,7 @@ export default function AdminOrdersPage() {
   }
 
   function clearFilters() {
+    invalidateQuery();
     setOrderView("all");
     setOrderSearch("");
     setDateRangeFilter("");
@@ -534,15 +577,16 @@ export default function AdminOrdersPage() {
   }
 
   useEffect(() => {
+    const generation = ++requestGeneration.current;
+    if (debouncedSearch !== orderSearch.trim()) return;
+    let cancelled = false;
+    const isCurrent = () => !cancelled && generation === requestGeneration.current;
     async function loadOrders() {
+      setIsLoading(true);
+      setLoadFailed(false);
+      setError(null);
       try {
-        if (isInitialLoad.current) {
-          setIsLoading(true);
-        } else {
-          setIsRefreshing(true);
-        }
-        setError(null);
-        const args: Parameters<typeof getAdminOrders> = [1, 100];
+        const args: Parameters<typeof getAdminOrders> = [page, 100];
         if (statusFilter) args[2] = statusFilter;
         if (paymentStatusFilter || paymentMethodFilter || accountingFilter) {
           args[2] = statusFilter || undefined;
@@ -550,92 +594,65 @@ export default function AdminOrdersPage() {
           args[4] = paymentMethodFilter || undefined;
           args[5] = accountingFilter || undefined;
         }
+        if (debouncedSearch || dateRangeFilter) {
+          args[7] = { search: debouncedSearch || undefined, ...orderDateBounds(dateRangeFilter) };
+        }
         const data = await getAdminOrders(...args);
+        if (!isCurrent()) return;
+        const lastPage = Math.max(1, Math.ceil(data.total / 100));
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
         setOrders(data.items);
+        setTotal(data.total);
+        setLoadedQuery(queryKey);
       } catch (err) {
+        if (!isCurrent()) return;
+        setLoadFailed(true);
+        setLoadedQuery(null);
         setError(err instanceof ApiError ? getLocalizedError(err.code) : t("errors.loadOrders"));
       } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
-        isInitialLoad.current = false;
+        if (isCurrent()) setIsLoading(false);
       }
     }
-    loadOrders();
-  }, [statusFilter, paymentStatusFilter, paymentMethodFilter, accountingFilter, getLocalizedError, t]);
+    void loadOrders();
+    return () => { cancelled = true; };
+  }, [page, debouncedSearch, orderSearch, dateRangeFilter, statusFilter, paymentStatusFilter,
+    paymentMethodFilter, accountingFilter, reloadToken, queryKey, getLocalizedError, t]);
 
   async function handleStatusChange(
     order: OrderResponse,
     newStatus: OrderStatus,
     tracking?: ShipTrackingInput
   ) {
-    const previousStatus = order.status;
+    const generation = requestGeneration.current;
     setUpdatingId(order.id);
     setError(null);
-
-    // Optimistic update (include tracking so the row reflects it immediately)
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === order.id ? { ...o, status: newStatus, ...(tracking ?? {}) } : o
-      )
-    );
-
+    setOrders((prev) => prev.map((item) => item.id === order.id
+      ? { ...item, status: newStatus, ...(tracking ?? {}) } : item));
     try {
       await updateOrderStatus(order.id, newStatus, tracking);
-      setShippingOrder(null);
-      // Remove order from view if it no longer matches the active filter
-      if (statusFilter && newStatus !== statusFilter) {
-        setOrders((prev) => prev.filter((o) => o.id !== order.id));
-      }
+      invalidateQuery(false);
     } catch (err) {
-      // Rollback
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === order.id ? { ...o, status: previousStatus } : o
-        )
-      );
-      setError(
-        err instanceof ApiError ? getLocalizedError(err.code) : t("errors.updateOrderStatus")
-      );
+      if (generation !== requestGeneration.current) return;
+      setOrders((prev) => prev.map((item) => item.id === order.id ? order : item));
+      setError(err instanceof ApiError ? getLocalizedError(err.code) : t("errors.updateOrderStatus"));
     } finally {
       setUpdatingId(null);
     }
   }
 
   async function handleEcontCreateAndShip(order: OrderResponse) {
-    const previousStatus = order.status;
+    const generation = requestGeneration.current;
     setUpdatingId(order.id);
     setError(null);
-
     try {
-      const result = await createAndShipEcontOrder(order.id);
-      setShippingOrder(null);
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === order.id
-            ? {
-                ...o,
-                status: "shipped",
-                tracking_number: result.shipment_number ?? o.tracking_number,
-                tracking_carrier: "econt",
-                tracking_url: result.tracking_url ?? o.tracking_url,
-                courier_provider: "econt",
-                courier_shipment_number: result.shipment_number ?? o.courier_shipment_number,
-                courier_label_url: result.label_url ?? o.courier_label_url,
-                courier_sync_status: "label_created",
-              }
-            : o,
-        ),
-      );
-      if (statusFilter && statusFilter !== "shipped") {
-        setOrders((prev) => prev.filter((o) => o.id !== order.id));
-      }
+      await createAndShipEcontOrder(order.id);
+      invalidateQuery(false);
     } catch (err) {
-      setOrders((prev) =>
-        prev.map((o) => (o.id === order.id ? { ...o, status: previousStatus } : o)),
-      );
-      setError(
-        err instanceof ApiError ? getLocalizedError(err.code) : t("errors.updateOrderStatus"),
-      );
+      if (generation !== requestGeneration.current) return;
+      setError(err instanceof ApiError ? getLocalizedError(err.code) : t("errors.updateOrderStatus"));
     } finally {
       setUpdatingId(null);
     }
@@ -700,7 +717,7 @@ export default function AdminOrdersPage() {
               <input
                 type="search"
                 value={orderSearch}
-                onChange={(event) => setOrderSearch(event.target.value)}
+                onChange={(event) => { invalidateQuery(); setOrderSearch(event.target.value); }}
                 placeholder={t("searchOrdersPlaceholder")}
                 className="mt-1 h-10 w-full rounded-brand border border-champagne-beige bg-warm-ivory px-3 text-sm font-normal normal-case text-charcoal placeholder:text-soft-brown/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown"
               />
@@ -710,7 +727,7 @@ export default function AdminOrdersPage() {
               label={t("dateRange")}
               value={dateRangeFilter}
               options={dateRangeOptions}
-              onSelect={setDateRangeFilter}
+              onSelect={(value) => { invalidateQuery(); setDateRangeFilter(value); }}
             />
 
             <FilterDropdown
@@ -718,6 +735,7 @@ export default function AdminOrdersPage() {
               value={statusFilter}
               options={statusOptions}
               onSelect={(value) => {
+                invalidateQuery();
                 setOrderView("custom");
                 setStatusFilter(value);
               }}
@@ -728,6 +746,7 @@ export default function AdminOrdersPage() {
               value={paymentStatusFilter}
               options={paymentStatusOptions}
               onSelect={(value) => {
+                invalidateQuery();
                 setOrderView("custom");
                 setPaymentStatusFilter(value);
               }}
@@ -755,6 +774,7 @@ export default function AdminOrdersPage() {
                 value={paymentMethodFilter}
                 options={paymentMethodOptions}
                 onSelect={(value) => {
+                  invalidateQuery();
                   setOrderView("custom");
                   setPaymentMethodFilter(value);
                 }}
@@ -765,6 +785,7 @@ export default function AdminOrdersPage() {
                 value={accountingFilter}
                 options={accountingOptions}
                 onSelect={(value) => {
+                  invalidateQuery();
                   setOrderView("custom");
                   setAccountingFilter(value);
                 }}
@@ -800,16 +821,14 @@ export default function AdminOrdersPage() {
       {error && (
         <div className="mb-6 rounded-brand border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           {error}
+          {loadFailed && <button type="button" className="ml-3 underline" onClick={() => {
+            invalidateQuery(false);
+          }}>{t("retry")}</button>}
         </div>
       )}
 
       {/* Orders Table */}
       <div className="relative overflow-x-auto rounded-brand border border-champagne-beige bg-cream">
-        {isRefreshing && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-cream/50">
-            <div className="h-5 w-5 animate-spin rounded-full border-2 border-muted-gold border-t-transparent" />
-          </div>
-        )}
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="border-b border-champagne-beige bg-champagne-beige/30">
@@ -824,8 +843,8 @@ export default function AdminOrdersPage() {
               <th className="px-4 py-3 font-medium text-charcoal">{t("actions")}</th>
             </tr>
           </thead>
-          <tbody className={cn(isRefreshing && "opacity-50 pointer-events-none")}>
-            {isLoading ? (
+          <tbody aria-busy={isLoading || (!isCurrentQuery && !loadFailed)}>
+            {isLoading || (!isCurrentQuery && !loadFailed) ? (
               Array.from({ length: 4 }).map((_, i) => (
                 <tr key={i} className="border-b border-champagne-beige/50">
                   <td className="px-4 py-3"><Skeleton className="h-4 w-20" /></td>
@@ -839,7 +858,7 @@ export default function AdminOrdersPage() {
                   <td className="px-4 py-3"><Skeleton className="h-8 w-28" /></td>
                 </tr>
               ))
-            ) : displayedOrders.length === 0 ? (
+            ) : loadFailed ? null : displayedOrders.length === 0 ? (
               <tr>
                 <td colSpan={9} className="px-4 py-8 text-center text-soft-brown">
                   {t("noOrders")}
@@ -935,9 +954,9 @@ export default function AdminOrdersPage() {
                             ? "bg-green-100 text-green-800"
                             : "bg-amber-100 text-amber-800"
                       )}>
-                        {order.accounting_readiness_status ?? "unreviewed"}
+                        {operationalLabel(order.accounting_readiness_status ?? "unreviewed")}
                       </span>
-                      <span>{order.document_reference_status ?? "not_required"}</span>
+                      <span>{operationalLabel(order.document_reference_status ?? "not_required")}</span>
                       {Boolean(order.blocking_exception_count) && (
                         <span>{t("blockingExceptions", { count: order.blocking_exception_count ?? 0 })}</span>
                       )}
@@ -955,7 +974,7 @@ export default function AdminOrdersPage() {
                     {VALID_TRANSITIONS[order.status].length > 0 ? (
                       <StatusTransitionMenu
                         ariaLabel={t("updateStatusForOrder", { id: order.id.slice(0, 8) })}
-                        disabled={updatingId === order.id}
+                        disabled={updatingId !== null || isLoading}
                         label={t("updateStatus")}
                         options={VALID_TRANSITIONS[order.status].map((status) => ({
                           status,
@@ -975,6 +994,22 @@ export default function AdminOrdersPage() {
           </tbody>
         </table>
       </div>
+
+      {isCurrentQuery && !isLoading && !loadFailed && (
+        <nav aria-label={t("ordersPagination")} className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-soft-brown">
+          <p role="status">{t("orderResultsRange", {
+            from: total === 0 ? 0 : (page - 1) * 100 + 1,
+            to: Math.min(page * 100, total), total,
+          })}</p>
+          <div className="flex items-center gap-3">
+            <button type="button" disabled={page <= 1} className="rounded-brand border px-3 py-2 disabled:opacity-40"
+              onClick={() => { invalidateQuery(false); setPage((value) => value - 1); }}>{t("previousPage")}</button>
+            <span>{t("orderPagePosition", { page, pages: pageCount })}</span>
+            <button type="button" disabled={page >= pageCount} className="rounded-brand border px-3 py-2 disabled:opacity-40"
+              onClick={() => { invalidateQuery(false); setPage((value) => value + 1); }}>{t("nextPage")}</button>
+          </div>
+        </nav>
+      )}
 
       {shippingOrder && (
         <ShipOrderModal

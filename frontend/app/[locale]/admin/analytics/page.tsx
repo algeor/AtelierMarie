@@ -26,6 +26,7 @@ function isoDate(daysAgo: number) {
 
 export default function AdminAnalyticsPage() {
   const t = useTranslations("admin.analytics");
+  const common = useTranslations("common");
   const [startDate, setStartDate] = useState(() => isoDate(30));
   const [endDate, setEndDate] = useState(() => isoDate(0));
   const [summary, setSummary] = useState<AnalyticsSummaryResponse | null>(null);
@@ -34,6 +35,9 @@ export default function AdminAnalyticsPage() {
   const [checkout, setCheckout] = useState<CheckoutAnalyticsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [loadedRange, setLoadedRange] = useState<string | null>(null);
+  const rangeKey = `${startDate}/${endDate}`;
 
   useEffect(() => {
     let cancelled = false;
@@ -52,6 +56,7 @@ export default function AdminAnalyticsPage() {
           setFunnel(funnelData);
           setProducts(productData);
           setCheckout(checkoutData);
+          setLoadedRange(rangeKey);
         }
       } catch {
         if (!cancelled) setError(t("error"));
@@ -63,7 +68,7 @@ export default function AdminAnalyticsPage() {
     return () => {
       cancelled = true;
     };
-  }, [endDate, startDate, t]);
+  }, [endDate, startDate, rangeKey, retry, t]);
 
   const exportUrl = useMemo(
     () => getAdminAnalyticsExportUrl(startDate, endDate),
@@ -138,13 +143,24 @@ export default function AdminAnalyticsPage() {
         </div>
       </div>
 
-      {error && <div className="rounded-brand border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
+      {error && (
+        <div role="alert" className="rounded-brand border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <p>{error}</p>
+          <button
+            type="button"
+            onClick={() => { setError(null); setLoading(true); setRetry((value) => value + 1); }}
+            className="mt-3 rounded-brand border border-red-300 px-3 py-2 font-medium"
+          >
+            {common("tryAgain")}
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <div className="rounded-brand border border-champagne-beige bg-cream p-6 text-sm text-soft-brown">
           {t("loading")}
         </div>
-      ) : (
+      ) : !error && loadedRange === rangeKey ? (
         <>
           <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6" aria-label={t("summary")}>
             {metricCards.map((metric) => (
@@ -263,7 +279,7 @@ export default function AdminAnalyticsPage() {
             </div>
           </section>
         </>
-      )}
+      ) : null}
     </div>
   );
 }

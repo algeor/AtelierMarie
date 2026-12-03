@@ -3,6 +3,7 @@
  * Used when NEXT_PUBLIC_USE_MOCK_API is true (the default in development).
  */
 
+import { deliveryShippingCents, fixedShippingCents } from "@/lib/shipping";
 import type {
   AdminProductFilters,
   AdminProductListResponse,
@@ -66,6 +67,7 @@ import type {
   SpeedyShipmentSearchRequest,
   SpeedyShipmentSearchResponse,
   AdminOrderDetailResponse,
+  AdminOrderQueryOptions,
   CityPlace,
   CreateOrderRequest,
   CreateReturnCaseRequest,
@@ -117,7 +119,6 @@ import type {
   PublicPaymentSettingsResponse,
   RecordCodSettlementRequest,
   ReturnCaseResponse,
-  ShippingQuote,
   ProductResponse,
   ProductVideo,
   PublicBannerResponse,
@@ -201,8 +202,12 @@ import bgMessages from "@/messages/bg.json";
 
 // --- Helpers ---
 
-function mockError(code: string, message: string): never {
-  throw new ApiError({ error: { code, message, details: null } });
+function mockError(
+  code: string,
+  message: string,
+  details: Record<string, unknown> | null = null,
+): never {
+  throw new ApiError({ error: { code, message, details } });
 }
 
 function cloneMock<T>(value: T): T {
@@ -822,6 +827,9 @@ function toPublicProduct(product: MockProduct, locale = "en"): ProductResponse {
   const availableNow = product.stock > 0;
   return {
     ...pub,
+    product_type_name: mockTermName("product-types", product.product_type, locale) ?? product.product_type,
+    category_name: mockTermName("categories", product.category, locale),
+    labels: product.labels.map((label) => ({ ...label, name: mockTermName("labels", label.slug, locale) ?? label.slug })),
     can_order: canOrder,
     available_now: availableNow,
     availability_status: availableNow ? "in_stock" : "crafted_later",
@@ -1596,6 +1604,7 @@ const MOCK_TAXONOMY: Record<TaxonomyKind, MockTerm[]> = {
   "product-types": [
     mockTerm("candles", "Candles", "Свещи", 0),
     mockTerm("boxes", "Boxes", "Кутии", 1),
+    mockTerm("souvenirs", "Souvenirs", "Сувенири", 2),
   ],
   categories: [
     mockTerm("small", "Small", "Малка", 0),
@@ -2123,7 +2132,7 @@ export async function getProducts(
   if (limit > 100)
     mockError("VALIDATION_ERROR", "Limit exceeds maximum of 100");
   const search = query.q?.trim().toLowerCase();
-  let active = MOCK_PRODUCTS.filter((p) => p.is_active);
+  let active = MOCK_PRODUCTS.filter((p) => p.is_active).map((product) => toPublicProduct(product, _locale));
   if (query.product_type) {
     active = active.filter((p) => p.product_type === query.product_type);
   }
@@ -2144,27 +2153,41 @@ export async function getProducts(
     );
   }
 
-  active = [...active];
+  const byId = (a: ProductResponse, b: ProductResponse) => a.id.localeCompare(b.id);
+  const byNewest = (a: ProductResponse, b: ProductResponse) =>
+    b.created_at.localeCompare(a.created_at) || byId(a, b);
+  const types = new Map(MOCK_TAXONOMY["product-types"].map((term) => [term.slug, term]));
   switch (query.sort) {
     case "price_asc":
-      active.sort((a, b) => a.effective_price_cents - b.effective_price_cents);
+      active.sort((a, b) => a.effective_price_cents - b.effective_price_cents || byId(a, b));
       break;
     case "price_desc":
-      active.sort((a, b) => b.effective_price_cents - a.effective_price_cents);
+      active.sort((a, b) => b.effective_price_cents - a.effective_price_cents || byId(a, b));
       break;
     case "name":
-      active.sort((a, b) => a.name.localeCompare(b.name));
+      active.sort((a, b) => a.name.localeCompare(b.name, _locale) || byId(a, b));
       break;
     case "newest":
+      active.sort(byNewest);
+      break;
     default:
-      active.sort((a, b) => b.created_at.localeCompare(a.created_at));
+      active.sort((a, b) => {
+        if (search) return byNewest(a, b);
+        const aType = types.get(a.product_type);
+        const bType = types.get(b.product_type);
+        const activeTypeOrder = Number(!aType?.is_active) - Number(!bType?.is_active);
+        const priorityOrder = aType?.is_active && bType?.is_active
+          ? aType.sort_order - bType.sort_order : 0;
+        return activeTypeOrder || priorityOrder
+          || a.product_type.localeCompare(b.product_type) || byNewest(a, b);
+      });
       break;
   }
 
   const start = (page - 1) * limit;
   const slice = active.slice(start, start + limit);
   return {
-    products: slice.map((product) => toPublicProduct(product, _locale)),
+    products: slice,
     total: active.length,
     page,
     limit,
@@ -2297,7 +2320,9 @@ export async function addToCart(
   const requestedTotal = currentQty + quantity;
 
   if (requestedTotal > 10) {
-    mockError("VALIDATION_ERROR", `Quantity limit exceeded for ${productId}`);
+    mockError("QUANTITY_LIMIT_EXCEEDED", `Quantity limit exceeded for ${productId}`, {
+      max_quantity: 10,
+    });
   }
 
   if (existing) {
@@ -2553,10 +2578,6 @@ export async function getDeliveryPlaces(
     .map((entry) => entry.place);
 }
 
-const MOCK_FREE_SHIPPING_THRESHOLD_CENTS = 5000;
-const MOCK_FALLBACK_SHIPPING_CENTS = 500;
-const MOCK_INTERNAL_DELIVERY_CENTS = 350;
-
 let mockDeliverySettings: DeliverySettingsResponse = {
   speedy_office_enabled: true,
   speedy_door_enabled: true,
@@ -2662,78 +2683,35 @@ function paymentEnabled(method: PaymentMethod): boolean {
   return mockDeliverySettings[key];
 }
 
-/** Base live prices per courier (cents) + delivery estimate (days). */
-const MOCK_LIVE_QUOTES: Record<Courier, { cents: number; days: number }> = {
-  speedy: { cents: 650, days: 2 },
-  econt: { cents: 590, days: 3 },
-};
-
-/**
- * Mock the shipping calculator.
- * - Free shipping (0¢, live) when items_total_cents >= threshold.
- * - Otherwise returns live quotes for each requested courier.
- * - Set `address.city` to "fallback" (case-insensitive) or `office_id` to
- *   "fallback" to simulate a courier outage → flat fallback quotes.
- */
+/** Compatibility preview uses the same fixed rule as checkout and mock orders. */
 export async function calculateShipping(
   payload: CalculateShippingRequest,
 ): Promise<CalculateShippingResponse> {
   await delay();
-  if (
-    payload.couriers.some(
-      (courier) => !deliveryEnabled(courier, payload.method),
-    )
-  ) {
-    mockError(
-      "DELIVERY_METHOD_UNAVAILABLE",
-      "Delivery method is currently unavailable",
-    );
+  if (payload.couriers.some((courier) => !deliveryEnabled(courier, payload.method))) {
+    mockError("DELIVERY_METHOD_UNAVAILABLE", "Delivery method is currently unavailable");
   }
-  const now = new Date().toISOString();
-  const couriers =
-    payload.couriers.length > 0
-      ? payload.couriers
-      : (["speedy", "econt"] as Courier[]);
-
-  if (payload.items_total_cents >= MOCK_FREE_SHIPPING_THRESHOLD_CENTS) {
-    return {
-      quotes: couriers.map((courier) => ({
-        courier,
-        cents: 0,
-        estimated_delivery_days: MOCK_LIVE_QUOTES[courier].days,
-        is_fallback: false,
-        price_source: "live",
-        quoted_at: now,
-      })),
-    };
-  }
-
-  const simulateFallback =
-    payload.city.toLowerCase() === "fallback" ||
-    payload.office_id === "fallback";
-
-  const quotes: ShippingQuote[] = couriers.map((courier) => {
-    if (simulateFallback) {
+  return {
+    quotes: payload.couriers.map((courier) => {
+      let city = payload.method === "door" && payload.address
+        ? payload.address.city : payload.city;
+      if (payload.method === "office" && payload.office_id) {
+        const office = MOCK_OFFICES[courier].find((entry) => entry.id === payload.office_id);
+        if (!office) mockError("INVALID_DELIVERY_OFFICE", "Unknown delivery office");
+        city = office.city;
+      }
+      const cents = fixedShippingCents(city, payload.items_total_cents);
+      if (cents === null) mockError("VALIDATION_ERROR", "City is required");
       return {
         courier,
-        cents: MOCK_FALLBACK_SHIPPING_CENTS,
+        cents,
         estimated_delivery_days: null,
-        is_fallback: true,
-        price_source: "flat",
+        price_source: "fixed",
+        is_fallback: false,
         quoted_at: null,
       };
-    }
-    return {
-      courier,
-      cents: MOCK_LIVE_QUOTES[courier].cents,
-      estimated_delivery_days: MOCK_LIVE_QUOTES[courier].days,
-      is_fallback: false,
-      price_source: "live",
-      quoted_at: now,
-    };
-  });
-
-  return { quotes };
+    }),
+  };
 }
 
 export async function createOrder(
@@ -2744,14 +2722,29 @@ export async function createOrder(
   if (!customerName) {
     mockError("VALIDATION_ERROR", "Name is required");
   }
+  let delivery = data.delivery;
+  if (delivery.method === "office" && delivery.office) {
+    const supplied = delivery.office;
+    const office = MOCK_OFFICES[supplied.courier].find((entry) => entry.id === supplied.office_id);
+    if (!office || office.type !== supplied.office_type) {
+      mockError("INVALID_DELIVERY_OFFICE", "Unknown delivery office");
+    }
+    delivery = { ...delivery, office: {
+      ...supplied, city: office.city, office_name: office.name,
+      office_type: office.type, office_code: office.code ?? null,
+    } };
+  }
+  if (deliveryShippingCents(delivery, 0) === null) {
+    mockError("VALIDATION_ERROR", "Delivery destination is required");
+  }
   const courier =
-    data.delivery.method === "office"
-      ? data.delivery.office?.courier
-      : data.delivery.door?.courier;
+    delivery.method === "office"
+      ? delivery.office?.courier
+      : delivery.door?.courier;
   if (
     courier &&
-    data.delivery.method !== "internal" &&
-    !deliveryEnabled(courier, data.delivery.method)
+    delivery.method !== "internal" &&
+    !deliveryEnabled(courier, delivery.method)
   ) {
     mockError(
       "DELIVERY_METHOD_UNAVAILABLE",
@@ -2771,25 +2764,22 @@ export async function createOrder(
   const cart = buildCartResponse();
   const now = new Date().toISOString();
 
-  // Server-side free-shipping enforcement mirror: total >= threshold → 0¢, live.
-  const freeShipping = cart.total_cents >= MOCK_FREE_SHIPPING_THRESHOLD_CENTS;
-  const shipping_cents = freeShipping
-    ? 0
-    : data.delivery.method === "internal"
-      ? MOCK_INTERNAL_DELIVERY_CENTS
-      : (data.shipping_cents ?? 0);
-  const shipping_price_source = freeShipping
-    ? "live"
-    : (data.shipping_price_source ?? "live");
-  const shipping_is_fallback = freeShipping
-    ? false
-    : (data.shipping_is_fallback ?? false);
+  const shipping_cents = deliveryShippingCents(delivery, cart.total_cents)!;
+  const shipping_price_source = "fixed";
+  const shipping_is_fallback = false;
   const paymentMethod =
     data.payment_method === "card"
       ? "card"
       : data.payment_method === "bank_transfer"
         ? "bank_transfer"
         : "cod";
+  if (paymentMethod === "cod" && cart.total_cents + shipping_cents > mockAdminPaymentSettings.pay_on_delivery_max_cents) {
+    mockError(
+      "PAY_ON_DELIVERY_LIMIT_EXCEEDED",
+      "Order total exceeds the cash-on-delivery limit",
+      { total_cents: cart.total_cents + shipping_cents, max_cents: mockAdminPaymentSettings.pay_on_delivery_max_cents },
+    );
+  }
   const invoiceProfile = data.invoice_profile ?? null;
   const accountingClassificationState =
     invoiceProfile?.vat_identification_number
@@ -2821,6 +2811,8 @@ export async function createOrder(
     fulfillment_status: fulfillmentStatus,
     payment_method: paymentMethod,
     payment_status: paymentMethod === "cod" ? "cod_pending" : "pending",
+    payment_return_token: crypto.randomUUID(),
+    reserved_until: paymentMethod === "card" ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null,
     stripe_checkout_url: null,
     invoice_profile: invoiceProfile,
     accounting_currency: "EUR",
@@ -2856,19 +2848,19 @@ export async function createOrder(
     customer_email: data.customer_email,
     customer_name: customerName,
     ships_when_complete: true,
-    delivery_method: data.delivery.method,
+    delivery_method: delivery.method,
     delivery_courier:
-      data.delivery.method === "office"
-        ? (data.delivery.office?.courier ?? null)
-        : data.delivery.method === "internal"
+      delivery.method === "office"
+        ? (delivery.office?.courier ?? null)
+        : delivery.method === "internal"
           ? null
-        : (data.delivery.door?.courier ?? null),
+        : (delivery.door?.courier ?? null),
     delivery_details:
-      data.delivery.method === "office"
-        ? (data.delivery.office ?? null)
-        : data.delivery.method === "internal"
-          ? (data.delivery.internal ?? null)
-        : (data.delivery.door ?? null),
+      delivery.method === "office"
+        ? (delivery.office ?? null)
+        : delivery.method === "internal"
+          ? (delivery.internal ?? null)
+        : (delivery.door ?? null),
     notes: data.notes ?? null,
     items: orderItems,
     tracking_number: null,
@@ -2898,6 +2890,33 @@ export async function createOrder(
   mockCartItems = [];
 
   return order;
+}
+
+export async function createStripeRetrySession(
+  orderId: string,
+  paymentReturnToken?: string | null,
+): Promise<{ stripe_checkout_url: string }> {
+  await delay();
+  const order = mockOrders.find((entry) => entry.id === orderId);
+  if (!order || !paymentReturnToken || order.payment_return_token !== paymentReturnToken) {
+    mockError("NOT_FOUND", "Order not found");
+  }
+  if (order.payment_status === "paid") mockError("ALREADY_PAID", "Order is already paid");
+  if (
+    order.payment_method !== "card" || order.status === "cancelled" ||
+    !["pending", "failed"].includes(order.payment_status) ||
+    !order.reserved_until || Date.parse(order.reserved_until) <= Date.now()
+  ) {
+    mockError("INVALID_PAYMENT_STATE", "This order cannot be paid by card");
+  }
+  if (!mockAdminPaymentSettings.card_payments_enabled) {
+    mockError("PAYMENT_METHOD_UNAVAILABLE", "Card payments are unavailable");
+  }
+  // Stay entirely local and leave payment pending; mock navigation is not proof of payment.
+  order.payment_status = "pending";
+  const locale = typeof window !== "undefined" && window.location.pathname.startsWith("/bg/") ? "bg" : "en";
+  const params = new URLSearchParams({ token: paymentReturnToken });
+  return { stripe_checkout_url: `/${locale}/orders/${encodeURIComponent(orderId)}/confirmation?${params}` };
 }
 
 export async function getDeliverySettings(): Promise<DeliverySettingsResponse> {
@@ -4022,10 +4041,10 @@ export async function getAdminProduct(
   return toAdminProduct(product);
 }
 
-function mockTermName(kind: TaxonomyKind, slug: string | null): string | null {
+function mockTermName(kind: TaxonomyKind, slug: string | null, locale = "en"): string | null {
   if (!slug) return null;
   const term = MOCK_TAXONOMY[kind].find((t) => t.slug === slug);
-  return term ? term.name_en : slug;
+  return term ? localizedName(term, locale) : slug;
 }
 
 function mockLabelRefs(
@@ -4368,12 +4387,26 @@ export async function getAdminOrders(
   paymentMethod?: PaymentMethod | "",
   accountingFilter?: AdminOrderAccountingFilter | "",
   financePeriodId?: string,
+  query: AdminOrderQueryOptions = {},
 ): Promise<OrderListResponse> {
   await delay();
   const allOrders = [...MOCK_ORDERS_SEEDED, ...mockOrders].map(
     withMockAccountingFlags,
   );
   const filtered = allOrders.filter((order) => {
+    const search = query.search?.trim().toLowerCase();
+    if (search) {
+      const delivery = Object.values(order.delivery_details ?? {})
+        .filter((value) => typeof value === "string" || typeof value === "number")
+        .join(" ");
+      const searchable = [order.id, order.order_number, order.customer_email,
+        order.customer_name, order.status, order.payment_status, order.payment_method, delivery]
+        .filter(Boolean).join(" ").toLowerCase();
+      if (!searchable.includes(search)) return false;
+    }
+    const createdAt = Date.parse(order.created_at);
+    if (query.createdFrom && createdAt < Date.parse(query.createdFrom)) return false;
+    if (query.createdBefore && createdAt >= Date.parse(query.createdBefore)) return false;
     if (status && order.status !== status) return false;
     if (paymentStatus && order.payment_status !== paymentStatus) return false;
     if (paymentMethod && order.payment_method !== paymentMethod) return false;
@@ -4411,6 +4444,8 @@ export async function getAdminOrders(
       return false;
     return true;
   });
+  filtered.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) ||
+    (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
   const start = (page - 1) * limit;
   const slice = filtered.slice(start, start + limit);
   return {

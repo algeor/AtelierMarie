@@ -72,7 +72,7 @@ class TestPublicTaxonomy:
         resp = await client.get("/v1/taxonomy")
         assert resp.status_code == 200
         body = resp.json()
-        assert [t["slug"] for t in body["product_types"]] == ["candles", "boxes"]
+        assert [t["slug"] for t in body["product_types"]] == ["candles", "boxes", "souvenirs"]
         assert [t["slug"] for t in body["categories"]] == ["small", "medium", "premium"]
         # Ordered by sort_order.
         orders = [t["sort_order"] for t in body["labels"]]
@@ -312,3 +312,24 @@ class TestCSVImportTaxonomy:
         assert body["created"] == 0
         assert len(body["errors"]) == 1
         assert (await admin_client.get("/v1/admin/products/csv-inactive-cat")).status_code == 404
+
+
+async def test_saved_admin_priority_controls_public_catalogue(admin_client, client):
+    await _create_product(admin_client, id="first-candle", product_type="candles")
+    await _create_product(admin_client, id="first-souvenir", product_type="souvenirs")
+    initial = (await client.get("/v1/products?limit=1")).json()
+    assert initial["products"][0]["id"] == "first-candle"
+    response = await admin_client.patch(
+        "/v1/admin/taxonomy/product-types/souvenirs",
+        json={"sort_order": 0},
+    )
+    assert response.status_code == 200
+    response = await admin_client.patch(
+        "/v1/admin/taxonomy/product-types/candles",
+        json={"sort_order": 1},
+    )
+    assert response.status_code == 200
+    reordered = (await client.get("/v1/products?limit=1&locale=bg")).json()
+    assert reordered["products"][0]["id"] == "first-souvenir"
+    assert reordered["products"][0]["product_type_name"] == "Сувенири"
+    assert reordered["total"] == 2

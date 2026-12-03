@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Image from "next/image";
+import { useLocale, useTranslations } from "next-intl";
 import { ImageCropEditor } from "@/components/admin/ImageCropEditor";
 import { AdminTranslationGapButton, MissingBgLabel, isMissingTranslation, type AdminTranslationGap } from "@/components/admin/AdminTranslationGaps";
 import { SaveConfirmation } from "@/components/admin/SaveConfirmation";
@@ -48,12 +49,14 @@ type CollectionItemTextDraft = {
 };
 
 export function SiteMediaManager() {
+  const t = useTranslations("admin.contentMedia");
   const [assets, setAssets] = useState<SiteMediaAssetAdmin[]>([]);
   const [aboutSections, setAboutSections] = useState<AboutSectionAdmin[]>([]);
   const [homeSections, setHomeSections] = useState<HomeSectionAdmin[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [saveNotice, setSaveNotice] = useState<{ id: number; message: string } | null>(null);
+  const mutationPendingRef = useRef(false);
   const saveNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   async function refresh() {
@@ -64,7 +67,9 @@ export function SiteMediaManager() {
   }
 
   useEffect(() => {
-    refresh().catch(() => setError("Could not load site media."));
+    refresh().catch(() => setError(t("loadError")));
+    // Initialize once; subsequent actions reconcile only their own media or text.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -73,50 +78,74 @@ export function SiteMediaManager() {
     };
   }, []);
 
-  function showSaved(message = "Saved.") {
+  function showSaved(message: string) {
     if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
     setSaveNotice((current) => ({ id: (current?.id ?? 0) + 1, message }));
     saveNoticeTimerRef.current = setTimeout(() => setSaveNotice(null), 3200);
   }
 
-  async function run(key: string, action: () => Promise<unknown>) {
+  async function run<T>(key: string, action: () => Promise<T>, apply: (updated: T) => void, message: string): Promise<T | undefined> {
+    if (mutationPendingRef.current) return undefined;
+    mutationPendingRef.current = true;
     setBusyKey(key);
     setError(null);
+    if (saveNoticeTimerRef.current) clearTimeout(saveNoticeTimerRef.current);
+    setSaveNotice(null);
     try {
-      await action();
-      await refresh();
-      showSaved();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save site media.");
+      const updated = await action();
+      apply(updated);
+      showSaved(message);
+      return updated;
+    } catch {
+      setError(t("saveError"));
+      return undefined;
     } finally {
+      mutationPendingRef.current = false;
       setBusyKey(null);
     }
+  }
+
+  function replaceAsset(updated: SiteMediaAssetAdmin) {
+    setAssets((current) => current.map((asset) => asset.key === updated.key ? updated : asset));
+  }
+
+  function replaceHomeImage(updated: HomeSectionAdmin) {
+    setHomeSections((current) => current.map((section) => section.slug === updated.slug ? { ...section, image: updated.image, image_id: updated.image_id } : section));
+  }
+
+  function replaceAboutImage(updated: AboutSectionAdmin) {
+    setAboutSections((current) => current.map((section) => section.slug === updated.slug ? { ...section, image: updated.image, image_id: updated.image_id } : section));
+  }
+
+  function replaceItem(slug: string, id: number, fields: Partial<AboutItemAdmin>) {
+    setAboutSections((current) => current.map((section) => section.slug === slug ? {
+      ...section, items: section.items.map((item) => item.id === id ? { ...item, ...fields } : item),
+    } : section));
   }
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-heading text-2xl font-semibold text-charcoal">Site media</h1>
-        <p className="mt-1 text-sm text-soft-brown">
-          Manage storefront images, main page photos, and fallback photos with page previews.
-        </p>
+        <h1 className="font-heading text-2xl font-semibold text-charcoal">{t("title")}</h1>
+        <p className="mt-1 text-sm text-soft-brown">{t("intro")}</p>
       </div>
 
       {error ? (
-        <div className="rounded-brand border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div role="alert" className="rounded-brand border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {error}
         </div>
       ) : null}
       {saveNotice ? <SaveConfirmation key={saveNotice.id} message={saveNotice.message} /> : null}
 
-      <MediaGroup title="Main page images">
+      <MediaGroup title={t("mainImages")}>
         {assets.filter((asset) => !asset.key.endsWith("_fallback")).map((asset) => (
           <MediaAssetCard
             key={asset.key}
             asset={asset}
+            disabled={busyKey !== null}
             busy={busyKey === asset.key}
-            onUpload={(file) => run(asset.key, () => uploadSiteMediaImage(asset.key, file))}
-            onClear={() => run(asset.key, () => clearSiteMediaImage(asset.key))}
+            onUpload={(file) => run(asset.key, () => uploadSiteMediaImage(asset.key, file), replaceAsset, t("imageSaved", { name: t("catalog." + asset.key + ".label") }))}
+            onClear={() => run(asset.key, () => clearSiteMediaImage(asset.key), replaceAsset, t("imageCleared", { name: t("catalog." + asset.key + ".label") }))}
           />
         ))}
 
@@ -128,9 +157,10 @@ export function SiteMediaManager() {
               section={section}
               scope="home"
               fallbackUrl={fallbackUrl}
-              busy={busyKey === `home-section-${section.slug}`}
-              onUpload={(file) => run(`home-section-${section.slug}`, () => uploadHomeSectionImage(section.slug, file))}
-              onClear={() => run(`home-section-${section.slug}`, () => clearHomeSectionImage(section.slug))}
+              disabled={busyKey !== null}
+            busy={busyKey === `home-section-${section.slug}`}
+              onUpload={(file) => run(`home-section-${section.slug}`, () => uploadHomeSectionImage(section.slug, file), replaceHomeImage, t("imageSaved", { name: section.heading_en }))}
+              onClear={() => run(`home-section-${section.slug}`, () => clearHomeSectionImage(section.slug), replaceHomeImage, t("imageCleared", { name: section.heading_en }))}
             />
           );
         })}
@@ -143,9 +173,10 @@ export function SiteMediaManager() {
               section={section}
               scope="atelier"
               fallbackUrl={fallbackUrl}
-              busy={busyKey === `about-section-${section.slug}`}
-              onUpload={(file) => run(`about-section-${section.slug}`, () => uploadAboutSectionImage(section.slug, file))}
-              onClear={() => run(`about-section-${section.slug}`, () => clearAboutSectionImage(section.slug))}
+              disabled={busyKey !== null}
+            busy={busyKey === `about-section-${section.slug}`}
+              onUpload={(file) => run(`about-section-${section.slug}`, () => uploadAboutSectionImage(section.slug, file), replaceAboutImage, t("imageSaved", { name: section.heading_en }))}
+              onClear={() => run(`about-section-${section.slug}`, () => clearAboutSectionImage(section.slug), replaceAboutImage, t("imageCleared", { name: section.heading_en }))}
             />
           );
         })}
@@ -158,23 +189,25 @@ export function SiteMediaManager() {
               section={section}
               item={item}
               fallbackUrl={fallbackUrl}
-              busy={busyKey === `about-item-${item.id}`}
-              onSaveText={(draft) => run(`about-item-${item.id}`, () => updateAboutItem(section.slug, item.id, draft))}
-              onUpload={(file) => run(`about-item-${item.id}`, () => uploadAboutItemImage(section.slug, item.id, file))}
-              onClear={() => run(`about-item-${item.id}`, () => clearAboutItemImage(section.slug, item.id))}
+              disabled={busyKey !== null}
+            busy={busyKey === `about-item-${item.id}`}
+              onSaveText={(draft) => run(`about-item-${item.id}`, () => updateAboutItem(section.slug, item.id, draft), (updated) => replaceItem(section.slug, item.id, textDraftFromItem(updated)), t("textSaved", { name: item.title_en }))}
+              onUpload={(file) => run(`about-item-${item.id}`, () => uploadAboutItemImage(section.slug, item.id, file), (updated) => replaceItem(section.slug, item.id, { image: updated.image, image_id: updated.image_id }), t("imageSaved", { name: item.title_en }))}
+              onClear={() => run(`about-item-${item.id}`, () => clearAboutItemImage(section.slug, item.id), (updated) => replaceItem(section.slug, item.id, { image: updated.image, image_id: updated.image_id }), t("imageCleared", { name: item.title_en }))}
             />
           ));
         })}
       </MediaGroup>
 
-      <MediaGroup title="Fallback images">
+      <MediaGroup title={t("fallbackImages")}>
         {assets.filter((asset) => asset.key.endsWith("_fallback")).map((asset) => (
           <MediaAssetCard
             key={asset.key}
             asset={asset}
+            disabled={busyKey !== null}
             busy={busyKey === asset.key}
-            onUpload={(file) => run(asset.key, () => uploadSiteMediaImage(asset.key, file))}
-            onClear={() => run(asset.key, () => clearSiteMediaImage(asset.key))}
+            onUpload={(file) => run(asset.key, () => uploadSiteMediaImage(asset.key, file), replaceAsset, t("imageSaved", { name: t("catalog." + asset.key + ".label") }))}
+            onClear={() => run(asset.key, () => clearSiteMediaImage(asset.key), replaceAsset, t("imageCleared", { name: t("catalog." + asset.key + ".label") }))}
           />
         ))}
       </MediaGroup>
@@ -194,21 +227,26 @@ function MediaGroup({ title, children }: { title: string; children: ReactNode })
 function MediaAssetCard({
   asset,
   busy,
+  disabled,
   onUpload,
   onClear,
 }: {
   asset: SiteMediaAssetAdmin;
   busy: boolean;
-  onUpload: (file: File) => void;
+  disabled: boolean;
+  onUpload: (file: File) => Promise<unknown>;
   onClear: () => void;
 }) {
+  const t = useTranslations("admin.contentMedia");
   const previewUrl = resolveMediaUrl(asset.thumbnail_url || asset.effective_url);
   const pageImageUrl = resolveMediaUrl(asset.effective_url);
   const isCustom = Boolean(asset.image_url);
   const [showPagePreview, setShowPagePreview] = useState(false);
   const [cropFile, setCropFile] = useState<File | null>(null);
+  const uploadRef = useRef<HTMLInputElement>(null);
   const cropAspect = cropAspectForSiteMedia(asset.key);
-  const cropHint = `Drag to reposition, zoom, or rotate. The frame matches the ${asset.label.toLowerCase()} preview.`;
+  const assetLabel = t("catalog." + asset.key + ".label");
+  const cropHint = t("cropHint", { name: assetLabel });
 
   return (
     <article className="rounded-brand border border-champagne-beige bg-cream p-4 shadow-sm">
@@ -223,30 +261,30 @@ function MediaAssetCard({
               className="object-cover"
             />
           ) : (
-            <div className="flex h-full w-full items-center justify-center px-3 text-center text-xs text-soft-brown">
-              No image set
-            </div>
+            <div className="flex h-full w-full items-center justify-center px-3 text-center text-xs text-soft-brown">{t("noImage")}</div>
           )}
         </div>
         <div className="min-w-0">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h2 className="font-heading text-xl text-charcoal">{asset.label}</h2>
+              <h2 className="font-heading text-xl text-charcoal">{assetLabel}</h2>
               <p className="mt-1 font-mono text-xs text-soft-brown">{asset.key}</p>
             </div>
             <span className="rounded-brand bg-warm-ivory px-2 py-1 text-xs font-medium text-soft-brown">
-              {isCustom ? "Custom" : asset.default_url ? "Default" : "Empty"}
+              {isCustom ? t("custom") : asset.default_url ? t("default") : t("empty")}
             </span>
           </div>
-          <p className="mt-3 text-sm leading-6 text-soft-brown">{asset.description}</p>
+          <p className="mt-3 text-sm leading-6 text-soft-brown">{t("catalog." + asset.key + ".description")}</p>
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <label className="inline-flex min-h-10 cursor-pointer items-center rounded-brand border border-champagne-beige px-3 text-sm text-soft-brown hover:bg-champagne-beige/40">
-              Upload
+              {t("upload")}
               <input
+                ref={uploadRef}
                 type="file"
+                aria-label={t("uploadNamed", { name: assetLabel })}
                 accept="image/jpeg,image/png"
                 className="sr-only"
-                disabled={busy}
+                disabled={disabled}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   if (file) setCropFile(file);
@@ -260,10 +298,10 @@ function MediaAssetCard({
               size="sm"
               onClick={() => setShowPagePreview((current) => !current)}
             >
-              {showPagePreview ? "Hide preview" : "Preview"}
+              {showPagePreview ? t("hidePreview") : t("preview")}
             </Button>
-            {busy ? <span className="text-sm text-soft-brown">Saving...</span> : null}
-            {isCustom ? <DeleteIconButton label={`Clear ${asset.label}`} onClick={onClear} /> : null}
+            {busy ? <span className="text-sm text-soft-brown">{t("saving")}</span> : null}
+            {isCustom ? <DeleteIconButton label={t("clear", { name: assetLabel })} disabled={disabled} onClick={onClear} /> : null}
           </div>
         </div>
       </div>
@@ -271,12 +309,14 @@ function MediaAssetCard({
       {cropFile ? (
         <ImageCropEditor
           file={cropFile}
+          returnFocusRef={uploadRef}
           aspect={cropAspect}
-          title={`Adjust ${asset.label}`}
+          title={t("adjust", { name: assetLabel })}
           hint={cropHint}
-          onConfirm={(framedFile) => {
+          onConfirm={async (framedFile) => {
             setCropFile(null);
-            onUpload(framedFile);
+            await onUpload(framedFile);
+            uploadRef.current?.focus();
           }}
           onCancel={() => setCropFile(null)}
         />
@@ -290,6 +330,7 @@ function AboutSectionMediaCard({
   scope,
   fallbackUrl,
   busy,
+  disabled,
   onUpload,
   onClear,
 }: {
@@ -297,15 +338,18 @@ function AboutSectionMediaCard({
   scope: "atelier" | "home";
   fallbackUrl: string | null;
   busy: boolean;
-  onUpload: (file: File) => void;
+  disabled: boolean;
+  onUpload: (file: File) => Promise<unknown>;
   onClear: () => void;
 }) {
+  const t = useTranslations("admin.contentMedia");
   const imageUrl = resolveMediaUrl(section.image || fallbackUrl);
   const isCustom = Boolean(section.image);
   const [showPagePreview, setShowPagePreview] = useState(false);
   const [cropFile, setCropFile] = useState<File | null>(null);
-  const label = `${section.heading_en} image`;
-  const description = descriptionForSection(section, scope);
+  const uploadRef = useRef<HTMLInputElement>(null);
+  const label = t("sectionImage", { name: section.heading_en });
+  const description = t(descriptionKeyForSection(section, scope));
   const cropAspect = cropAspectForSection(section);
 
   return (
@@ -315,9 +359,7 @@ function AboutSectionMediaCard({
           {imageUrl ? (
             <Image src={imageUrl} alt="" fill sizes="144px" className="object-cover" />
           ) : (
-            <div className="flex h-full w-full items-center justify-center px-3 text-center text-xs text-soft-brown">
-              No image set
-            </div>
+            <div className="flex h-full w-full items-center justify-center px-3 text-center text-xs text-soft-brown">{t("noImage")}</div>
           )}
         </div>
         <div className="min-w-0">
@@ -327,18 +369,20 @@ function AboutSectionMediaCard({
               <p className="mt-1 font-mono text-xs text-soft-brown">{scope}/{section.slug} · {section.type}</p>
             </div>
             <span className="rounded-brand bg-warm-ivory px-2 py-1 text-xs font-medium text-soft-brown">
-              {isCustom ? "Custom" : fallbackUrl ? "Uses fallback" : "Empty"}
+              {isCustom ? t("custom") : fallbackUrl ? t("usesFallback") : t("empty")}
             </span>
           </div>
           <p className="mt-3 text-sm leading-6 text-soft-brown">{description}</p>
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <label className="inline-flex min-h-10 cursor-pointer items-center rounded-brand border border-champagne-beige px-3 text-sm text-soft-brown hover:bg-champagne-beige/40">
-              Upload
+              {t("upload")}
               <input
+                ref={uploadRef}
                 type="file"
+                aria-label={t("uploadNamed", { name: label })}
                 accept="image/jpeg,image/png"
                 className="sr-only"
-                disabled={busy}
+                disabled={disabled}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   if (file) setCropFile(file);
@@ -347,10 +391,10 @@ function AboutSectionMediaCard({
               />
             </label>
             <Button type="button" variant="secondary" size="sm" onClick={() => setShowPagePreview((current) => !current)}>
-              {showPagePreview ? "Hide preview" : "Preview"}
+              {showPagePreview ? t("hidePreview") : t("preview")}
             </Button>
-            {busy ? <span className="text-sm text-soft-brown">Saving...</span> : null}
-            {isCustom ? <DeleteIconButton label={`Clear ${label}`} onClick={onClear} /> : null}
+            {busy ? <span className="text-sm text-soft-brown">{t("saving")}</span> : null}
+            {isCustom ? <DeleteIconButton label={t("clear", { name: label })} disabled={disabled} onClick={onClear} /> : null}
           </div>
         </div>
       </div>
@@ -358,12 +402,14 @@ function AboutSectionMediaCard({
       {cropFile ? (
         <ImageCropEditor
           file={cropFile}
+          returnFocusRef={uploadRef}
           aspect={cropAspect}
-          title={`Adjust ${label}`}
-          hint={`Drag to reposition, zoom, or rotate. The frame matches the ${section.heading_en} page preview.`}
-          onConfirm={(framedFile) => {
+          title={t("adjust", { name: label })}
+          hint={t("cropHint", { name: section.heading_en })}
+          onConfirm={async (framedFile) => {
             setCropFile(null);
-            onUpload(framedFile);
+            await onUpload(framedFile);
+            uploadRef.current?.focus();
           }}
           onCancel={() => setCropFile(null)}
         />
@@ -377,6 +423,7 @@ function AboutItemMediaCard({
   item,
   fallbackUrl,
   busy,
+  disabled,
   onSaveText,
   onUpload,
   onClear,
@@ -385,22 +432,35 @@ function AboutItemMediaCard({
   item: AboutItemAdmin;
   fallbackUrl: string | null;
   busy: boolean;
-  onSaveText: (draft: CollectionItemTextDraft) => void;
-  onUpload: (file: File) => void;
+  disabled: boolean;
+  onSaveText: (draft: CollectionItemTextDraft) => Promise<AboutItemAdmin | undefined>;
+  onUpload: (file: File) => Promise<unknown>;
   onClear: () => void;
 }) {
+  const t = useTranslations("admin.contentMedia");
   const imageUrl = resolveMediaUrl(item.image || fallbackUrl);
   const isCustom = Boolean(item.image);
   const [showPagePreview, setShowPagePreview] = useState(false);
   const [cropFile, setCropFile] = useState<File | null>(null);
+  const uploadRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<CollectionItemTextDraft>(() => textDraftFromItem(item));
-  const label = `Collection card: ${item.title_en}`;
+  const label = t("collectionCard", { name: item.title_en });
   const titleIsEmpty = draft.title_en.trim().length === 0;
-  const translationGaps = siteMediaItemTranslationGaps(section.slug, item.id, draft);
+  const translationGaps = siteMediaItemTranslationGaps(section.slug, item.id, draft, [t("gapName"), t("gapDescription")]);
 
-  useEffect(() => {
-    setDraft(textDraftFromItem(item));
-  }, [item.id, item.title_en, item.title_bg, item.text_en, item.text_bg, item.link_href]);
+  async function saveText() {
+    const submitted = { ...draft };
+    const updated = await onSaveText(normalizeTextDraft(submitted));
+    if (!updated) return;
+    const saved = textDraftFromItem(updated);
+    setDraft((current) => ({
+      title_en: current.title_en === submitted.title_en ? saved.title_en : current.title_en,
+      title_bg: current.title_bg === submitted.title_bg ? saved.title_bg : current.title_bg,
+      text_en: current.text_en === submitted.text_en ? saved.text_en : current.text_en,
+      text_bg: current.text_bg === submitted.text_bg ? saved.text_bg : current.text_bg,
+      link_href: current.link_href === submitted.link_href ? saved.link_href : current.link_href,
+    }));
+  }
 
   return (
     <article className="rounded-brand border border-champagne-beige bg-cream p-4 shadow-sm">
@@ -409,9 +469,7 @@ function AboutItemMediaCard({
           {imageUrl ? (
             <Image src={imageUrl} alt="" fill sizes="144px" className="object-cover" />
           ) : (
-            <div className="flex h-full w-full items-center justify-center px-3 text-center text-xs text-soft-brown">
-              No image set
-            </div>
+            <div className="flex h-full w-full items-center justify-center px-3 text-center text-xs text-soft-brown">{t("noImage")}</div>
           )}
         </div>
         <div className="min-w-0">
@@ -421,61 +479,41 @@ function AboutItemMediaCard({
               <p className="mt-1 font-mono text-xs text-soft-brown">atelier/{section.slug}/items/{item.id}</p>
             </div>
             <span className="rounded-brand bg-warm-ivory px-2 py-1 text-xs font-medium text-soft-brown">
-              {isCustom ? "Custom" : fallbackUrl ? "Uses fallback" : "Empty"}
+              {isCustom ? t("custom") : fallbackUrl ? t("usesFallback") : t("empty")}
             </span>
-            <AdminTranslationGapButton gaps={translationGaps} label={`${label} translation gaps`} />
+            <AdminTranslationGapButton gaps={translationGaps} label={t("translationGaps", { name: label })} />
           </div>
-          <p className="mt-3 text-sm leading-6 text-soft-brown">
-            Displayed on this collection card. When empty, it uses the shared collection image or fallback.
-          </p>
+          <p className="mt-3 text-sm leading-6 text-soft-brown">{t("cardDescription")}</p>
           <div className="mt-4 grid gap-3 lg:grid-cols-2">
-            <TextField
-              label="Name EN"
-              value={draft.title_en}
-              onChange={(value) => setDraft((current) => ({ ...current, title_en: value }))}
-            />
-            <TextField
-              id={siteMediaItemFieldId(section.slug, item.id, "title-bg")}
-              label="Name BG"
-              missing={isMissingTranslation(draft.title_en, draft.title_bg)}
-              value={draft.title_bg ?? ""}
-              onChange={(value) => setDraft((current) => ({ ...current, title_bg: value || null }))}
-            />
-            <TextArea
-              label="Description EN"
-              value={draft.text_en ?? ""}
-              onChange={(value) => setDraft((current) => ({ ...current, text_en: value || null }))}
-            />
-            <TextArea
-              id={siteMediaItemFieldId(section.slug, item.id, "text-bg")}
-              label="Description BG"
-              missing={isMissingTranslation(draft.text_en, draft.text_bg)}
-              value={draft.text_bg ?? ""}
-              onChange={(value) => setDraft((current) => ({ ...current, text_bg: value || null }))}
-            />
-            <TextField
-              label="Link"
-              value={draft.link_href ?? ""}
-              onChange={(value) => setDraft((current) => ({ ...current, link_href: value || null }))}
-            />
+            <fieldset className="min-w-0 space-y-3">
+              <legend className="mb-2 text-sm font-semibold text-soft-brown">{t("english")}</legend>
+              <TextField id={siteMediaItemFieldId(section.slug, item.id, "title-en")} label={t("nameEn")} value={draft.title_en} onChange={(value) => setDraft((current) => ({ ...current, title_en: value }))} />
+              <TextArea id={siteMediaItemFieldId(section.slug, item.id, "text-en")} label={t("descriptionEn")} value={draft.text_en ?? ""} onChange={(value) => setDraft((current) => ({ ...current, text_en: value || null }))} />
+            </fieldset>
+            <fieldset className="min-w-0 space-y-3">
+              <legend className="mb-2 text-sm font-semibold text-soft-brown">{t("bulgarian")}</legend>
+              <TextField id={siteMediaItemFieldId(section.slug, item.id, "title-bg")} label={t("nameBg")} missing={isMissingTranslation(draft.title_en, draft.title_bg)} value={draft.title_bg ?? ""} onChange={(value) => setDraft((current) => ({ ...current, title_bg: value || null }))} />
+              <TextArea id={siteMediaItemFieldId(section.slug, item.id, "text-bg")} label={t("descriptionBg")} missing={isMissingTranslation(draft.text_en, draft.text_bg)} value={draft.text_bg ?? ""} onChange={(value) => setDraft((current) => ({ ...current, text_bg: value || null }))} />
+            </fieldset>
+            <TextField id={siteMediaItemFieldId(section.slug, item.id, "link")} label={t("link")} value={draft.link_href ?? ""} onChange={(value) => setDraft((current) => ({ ...current, link_href: value || null }))} />
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <Button
               type="button"
               size="sm"
               isLoading={busy}
-              disabled={titleIsEmpty}
-              onClick={() => onSaveText(normalizeTextDraft(draft))}
-            >
-              Save text
-            </Button>
+              disabled={disabled || titleIsEmpty}
+              onClick={saveText}
+            >{t("saveText")}</Button>
             <label className="inline-flex min-h-10 cursor-pointer items-center rounded-brand border border-champagne-beige px-3 text-sm text-soft-brown hover:bg-champagne-beige/40">
-              Upload
+              {t("upload")}
               <input
+                ref={uploadRef}
                 type="file"
+                aria-label={t("uploadNamed", { name: label })}
                 accept="image/jpeg,image/png"
                 className="sr-only"
-                disabled={busy}
+                disabled={disabled}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   if (file) setCropFile(file);
@@ -484,10 +522,10 @@ function AboutItemMediaCard({
               />
             </label>
             <Button type="button" variant="secondary" size="sm" onClick={() => setShowPagePreview((current) => !current)}>
-              {showPagePreview ? "Hide preview" : "Preview"}
+              {showPagePreview ? t("hidePreview") : t("preview")}
             </Button>
-            {busy ? <span className="text-sm text-soft-brown">Saving...</span> : null}
-            {isCustom ? <DeleteIconButton label={`Clear ${label}`} onClick={onClear} /> : null}
+            {busy ? <span className="text-sm text-soft-brown">{t("saving")}</span> : null}
+            {isCustom ? <DeleteIconButton label={t("clear", { name: label })} disabled={disabled} onClick={onClear} /> : null}
           </div>
         </div>
       </div>
@@ -495,12 +533,14 @@ function AboutItemMediaCard({
       {cropFile ? (
         <ImageCropEditor
           file={cropFile}
+          returnFocusRef={uploadRef}
           aspect={4 / 3}
-          title={`Adjust ${label}`}
-          hint="Drag to reposition, zoom, or rotate. The frame matches the collection card preview."
-          onConfirm={(framedFile) => {
+          title={t("adjust", { name: label })}
+          hint={t("cardCropHint")}
+          onConfirm={async (framedFile) => {
             setCropFile(null);
-            onUpload(framedFile);
+            await onUpload(framedFile);
+            uploadRef.current?.focus();
           }}
           onCancel={() => setCropFile(null)}
         />
@@ -529,10 +569,10 @@ function normalizeTextDraft(draft: CollectionItemTextDraft): CollectionItemTextD
   };
 }
 
-function siteMediaItemTranslationGaps(sectionSlug: string, itemId: number, draft: CollectionItemTextDraft): AdminTranslationGap[] {
+function siteMediaItemTranslationGaps(sectionSlug: string, itemId: number, draft: CollectionItemTextDraft, labels: [string, string]): AdminTranslationGap[] {
   const fields: Array<[string, string, string | null | undefined, string | null | undefined]> = [
-    ["title-bg", "Collection card > Name BG", draft.title_en, draft.title_bg],
-    ["text-bg", "Collection card > Description BG", draft.text_en, draft.text_bg],
+    ["title-bg", labels[0], draft.title_en, draft.title_bg],
+    ["text-bg", labels[1], draft.text_en, draft.text_bg],
   ];
   return fields
     .filter(([, , en, bg]) => isMissingTranslation(en, bg))
@@ -589,23 +629,23 @@ function cropAspectForSection(section: AboutSectionAdmin | HomeSectionAdmin) {
   return 4 / 5;
 }
 
-function descriptionForSection(section: AboutSectionAdmin | HomeSectionAdmin, scope: "atelier" | "home") {
+function descriptionKeyForSection(section: AboutSectionAdmin | HomeSectionAdmin, scope: "atelier" | "home") {
   if (scope === "home") {
     if (section.type === "hero") {
-      return "Displayed as the main homepage hero image. When empty, it uses the homepage hero media or fallback.";
+      return "homeHeroDescription";
     }
     if (section.type === "collections") {
-      return "Used as the shared homepage collection-card image when an individual card has no image.";
+      return "homeCollectionsDescription";
     }
-    return "Displayed in this homepage image-and-text section. When empty, it uses the homepage story fallback.";
+    return "homeStoryDescription";
   }
   if (section.type === "hero") {
-    return "Displayed as the main Atelier hero image. When empty, it uses the Atelier hero fallback.";
+    return "atelierHeroDescription";
   }
   if (section.type === "collections") {
-    return "Used as the shared collection-card image when an individual collection card has no image.";
+    return "atelierCollectionsDescription";
   }
-  return "Displayed in this Atelier image-and-text section. When empty, it uses that section fallback.";
+  return "atelierStoryDescription";
 }
 
 function cropAspectForSiteMedia(key: SiteMediaAssetAdmin["key"]) {
@@ -643,6 +683,9 @@ function SectionContextPreview({ section, scope, imageUrl }: { section: AboutSec
 }
 
 function CollectionItemPreview({ item, imageUrl }: { item: AboutItemAdmin; imageUrl: string | null }) {
+  const locale = useLocale();
+  const title = locale === "bg" ? item.title_bg || item.title_en : item.title_en;
+  const text = locale === "bg" ? item.text_bg || item.text_en : item.text_en;
   if (!imageUrl) return <PreviewShell><EmptyPreview /></PreviewShell>;
   return (
     <PreviewShell>
@@ -650,8 +693,8 @@ function CollectionItemPreview({ item, imageUrl }: { item: AboutItemAdmin; image
         <article className="overflow-hidden rounded-brand bg-warm-ivory shadow-sm">
           <div className="aspect-[4/3] bg-cover bg-center" style={imageStyle(imageUrl)} />
           <div className="p-4">
-            <h3 className="font-heading text-2xl text-charcoal">{item.title_en}</h3>
-            {item.text_en ? <p className="mt-2 text-sm leading-6 text-soft-brown">{item.text_en}</p> : null}
+            <h3 className="font-heading text-2xl text-charcoal">{title}</h3>
+            {text ? <p className="mt-2 text-sm leading-6 text-soft-brown">{text}</p> : null}
           </div>
         </article>
       </div>
@@ -664,14 +707,14 @@ function imageStyle(imageUrl: string | null): CSSProperties | undefined {
 }
 
 function EmptyPreview() {
+  const t = useTranslations("admin.contentMedia");
   return (
-    <div className="flex min-h-48 items-center justify-center rounded-brand border border-dashed border-champagne-beige bg-warm-ivory px-4 text-center text-sm text-soft-brown">
-      No image set for this slot.
-    </div>
+    <div className="flex min-h-48 items-center justify-center rounded-brand border border-dashed border-champagne-beige bg-warm-ivory px-4 text-center text-sm text-soft-brown">{t("emptyPreview")}</div>
   );
 }
 
 function HomeHeroPreview({ imageUrl }: { imageUrl: string | null }) {
+  const t = useTranslations("admin.contentMedia");
   if (!imageUrl) return <PreviewShell><EmptyPreview /></PreviewShell>;
   return (
     <PreviewShell>
@@ -679,9 +722,9 @@ function HomeHeroPreview({ imageUrl }: { imageUrl: string | null }) {
         <div className="absolute inset-0 bg-cover bg-center" style={imageStyle(imageUrl)} />
         <div className="absolute inset-0 bg-[linear-gradient(90deg,rgb(255_255_255/0.78)_0%,rgb(255_255_255/0.24)_48%,rgb(255_255_255/0.05)_100%)]" />
         <div className="relative z-10 flex min-h-72 max-w-lg flex-col justify-center p-8">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-soft-brown">Hand-poured in small batches</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-soft-brown">{t("heroEyebrow")}</p>
           <h3 className="mt-3 font-heading text-5xl leading-none text-charcoal">Atelier Marie</h3>
-          <p className="mt-4 max-w-sm text-sm leading-6 text-soft-brown">Handmade candles, soft scents, and gift-ready details.</p>
+          <p className="mt-4 max-w-sm text-sm leading-6 text-soft-brown">{t("heroCopy")}</p>
         </div>
       </div>
     </PreviewShell>
@@ -689,6 +732,7 @@ function HomeHeroPreview({ imageUrl }: { imageUrl: string | null }) {
 }
 
 function AtelierHeroPreview({ imageUrl }: { imageUrl: string | null }) {
+  const t = useTranslations("admin.contentMedia");
   if (!imageUrl) return <PreviewShell><EmptyPreview /></PreviewShell>;
   return (
     <PreviewShell>
@@ -698,7 +742,7 @@ function AtelierHeroPreview({ imageUrl }: { imageUrl: string | null }) {
         <div className="relative z-10 flex min-h-72 items-end p-8">
           <div className="max-w-xl">
             <h3 className="font-heading text-5xl leading-none text-warm-ivory">The Atelier Marie</h3>
-            <p className="mt-4 text-base leading-7 text-cream">A warm first impression for the story page.</p>
+            <p className="mt-4 text-base leading-7 text-cream">{t("atelierPreviewCopy")}</p>
           </div>
         </div>
       </div>
@@ -707,6 +751,7 @@ function AtelierHeroPreview({ imageUrl }: { imageUrl: string | null }) {
 }
 
 function AtelierTextImagePreview({ imageUrl }: { imageUrl: string | null }) {
+  const t = useTranslations("admin.contentMedia");
   if (!imageUrl) return <PreviewShell><EmptyPreview /></PreviewShell>;
   return (
     <PreviewShell>
@@ -714,8 +759,8 @@ function AtelierTextImagePreview({ imageUrl }: { imageUrl: string | null }) {
         <div className="aspect-[4/5] rounded-brand bg-cover bg-center shadow-sm" style={imageStyle(imageUrl)} />
         <div>
           <div className="mb-4 h-0.5 w-14 bg-muted-gold" />
-          <h3 className="font-heading text-4xl text-charcoal">Our Story</h3>
-          <p className="mt-4 text-sm leading-7 text-soft-brown">This is the common image-and-text treatment used across the Atelier page.</p>
+          <h3 className="font-heading text-4xl text-charcoal">{t("storyTitle")}</h3>
+          <p className="mt-4 text-sm leading-7 text-soft-brown">{t("storyPreviewCopy")}</p>
         </div>
       </div>
     </PreviewShell>
@@ -723,16 +768,17 @@ function AtelierTextImagePreview({ imageUrl }: { imageUrl: string | null }) {
 }
 
 function AtelierCollectionsPreview({ imageUrl }: { imageUrl: string | null }) {
+  const t = useTranslations("admin.contentMedia");
   if (!imageUrl) return <PreviewShell><EmptyPreview /></PreviewShell>;
   return (
     <PreviewShell>
       <div className="grid gap-4 rounded-brand bg-page p-5 md:grid-cols-3">
-        {["Floral", "Sculptural", "Custom"].map((title) => (
+        {[t("floral"), t("sculptural"), t("customCollection")].map((title) => (
           <article key={title} className="overflow-hidden rounded-brand bg-warm-ivory shadow-sm">
             <div className="aspect-[4/3] bg-cover bg-center" style={imageStyle(imageUrl)} />
             <div className="p-4">
               <h3 className="font-heading text-2xl text-charcoal">{title}</h3>
-              <p className="mt-2 text-sm leading-6 text-soft-brown">Collection card preview.</p>
+              <p className="mt-2 text-sm leading-6 text-soft-brown">{t("cardPreview")}</p>
             </div>
           </article>
         ))}
@@ -742,14 +788,15 @@ function AtelierCollectionsPreview({ imageUrl }: { imageUrl: string | null }) {
 }
 
 function ErrorPagePreview({ imageUrl }: { imageUrl: string | null }) {
+  const t = useTranslations("admin.contentMedia");
   if (!imageUrl) return <PreviewShell><EmptyPreview /></PreviewShell>;
   return (
     <PreviewShell>
       <div className="grid gap-5 rounded-brand bg-page p-5 md:grid-cols-[1fr_0.7fr] md:items-center">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-soft-brown">Atelier Marie</p>
-          <h3 className="mt-3 font-heading text-5xl text-charcoal">Page not found</h3>
-          <p className="mt-4 text-sm leading-7 text-soft-brown">The image appears beside the recovery message.</p>
+          <h3 className="mt-3 font-heading text-5xl text-charcoal">{t("notFound")}</h3>
+          <p className="mt-4 text-sm leading-7 text-soft-brown">{t("errorPreviewCopy")}</p>
         </div>
         <div className="aspect-[4/5] rounded-brand bg-cover bg-center shadow-xl" style={imageStyle(imageUrl)} />
       </div>
@@ -758,6 +805,7 @@ function ErrorPagePreview({ imageUrl }: { imageUrl: string | null }) {
 }
 
 function BackgroundPreview({ imageUrl }: { imageUrl: string | null }) {
+  const t = useTranslations("admin.contentMedia");
   if (!imageUrl) return <PreviewShell><EmptyPreview /></PreviewShell>;
   return (
     <PreviewShell>
@@ -770,9 +818,9 @@ function BackgroundPreview({ imageUrl }: { imageUrl: string | null }) {
         }}
       >
         <div className="max-w-md rounded-brand bg-white/78 p-5 shadow-sm ring-1 ring-champagne-beige/60">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-soft-brown">Store page</p>
-          <h3 className="mt-3 font-heading text-4xl text-charcoal">Soft page surface</h3>
-          <p className="mt-3 text-sm leading-6 text-soft-brown">The texture sits behind normal page content and color layers.</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-soft-brown">{t("storePage")}</p>
+          <h3 className="mt-3 font-heading text-4xl text-charcoal">{t("softSurface")}</h3>
+          <p className="mt-3 text-sm leading-6 text-soft-brown">{t("backgroundPreviewCopy")}</p>
         </div>
       </div>
     </PreviewShell>
@@ -780,9 +828,10 @@ function BackgroundPreview({ imageUrl }: { imageUrl: string | null }) {
 }
 
 function PreviewShell({ children }: { children: ReactNode }) {
+  const t = useTranslations("admin.contentMedia");
   return (
     <div className="mt-4 rounded-brand border border-champagne-beige bg-warm-ivory/70 p-3">
-      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-soft-brown">Page preview</p>
+      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-soft-brown">{t("pagePreview")}</p>
       {children}
     </div>
   );

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Portal } from "@/components/ui/Portal";
 import { cn } from "@/lib/utils";
+import { useTranslations } from "next-intl";
 
 export interface AdminTranslationGap {
   detail?: string;
@@ -22,9 +23,11 @@ interface AdminTranslationGapButtonProps {
 export function AdminTranslationGapButton({
   gaps,
   className,
-  emptyLabel = "EN/BG ready",
-  label = "Translation gaps",
+  emptyLabel,
+  label,
 }: AdminTranslationGapButtonProps) {
+  const t = useTranslations("admin.contentShared");
+  const dialogLabel = label ?? t("translationGaps");
   const [open, setOpen] = useState(false);
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -85,7 +88,7 @@ export function AdminTranslationGapButton({
   if (count === 0) {
     return (
       <span className={cn("rounded-pill border border-green-200 bg-green-50 px-2 py-1 text-xs font-semibold text-green-700", className)}>
-        {emptyLabel}
+        {emptyLabel ?? t("languagesReady")}
       </span>
     );
   }
@@ -111,7 +114,7 @@ export function AdminTranslationGapButton({
           className,
         )}
       >
-        {count} BG gap{count === 1 ? "" : "s"}
+        {t("gapCount", { count })}
         <span aria-hidden="true" className={cn("text-[10px] transition-transform", open && "rotate-180")}>v</span>
       </button>
 
@@ -120,13 +123,13 @@ export function AdminTranslationGapButton({
           <div
             ref={menuRef}
             role="dialog"
-            aria-label={label}
+            aria-label={dialogLabel}
             style={menuStyle}
             className="z-50 overflow-auto rounded-brand border border-soft-brown/25 bg-warm-ivory p-2 shadow-xl ring-1 ring-charcoal/5"
           >
             <div className="border-b border-champagne-beige/80 px-2 pb-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-gold">{label}</p>
-              <p className="mt-0.5 text-xs text-soft-brown">Missing Bulgarian fields</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-gold">{dialogLabel}</p>
+              <p className="mt-0.5 text-xs text-soft-brown">{t("missingBulgarianFields")}</p>
             </div>
             <div className="pt-1">
               {gaps.map((gap) => (
@@ -140,7 +143,7 @@ export function AdminTranslationGapButton({
                     onClick={() => fixGap(gap)}
                     className="shrink-0 rounded-brand border border-champagne-beige bg-admin-surface px-2 py-1 text-xs font-semibold text-soft-brown hover:border-admin-accent hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown focus-visible:ring-offset-2 focus-visible:ring-offset-warm-ivory"
                   >
-                    Fix
+                    {t("fix")}
                   </button>
                 </div>
               ))}
@@ -153,10 +156,11 @@ export function AdminTranslationGapButton({
 }
 
 export function MissingBgLabel({ show }: { show: boolean }) {
+  const t = useTranslations("admin.contentShared");
   if (!show) return null;
   return (
     <span aria-hidden="true" className="ml-2 inline-flex rounded-pill border border-amber-200 bg-amber-50 px-1.5 py-0.5 align-middle text-[11px] font-semibold text-amber-800">
-      Missing BG
+      {t("missingBg")}
     </span>
   );
 }

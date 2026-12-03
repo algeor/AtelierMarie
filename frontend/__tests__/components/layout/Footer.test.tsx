@@ -1,6 +1,6 @@
 import React from "react";
 import { screen } from "@testing-library/react";
-import { vi, describe, it, expect } from "vitest";
+import { vi, describe, it, expect, beforeEach } from "vitest";
 import { renderWithIntl } from "../../test-utils";
 import { Footer } from "@/components/layout/Footer";
 
@@ -10,10 +10,9 @@ vi.mock("@/i18n/navigation", () => ({
   ),
 }));
 
-vi.mock("@/components/auth/LoginButton", () => ({
-  LoginButton: ({ className }: { className?: string }) => (
-    <button type="button" className={className}>Sign In</button>
-  ),
+const authState = vi.hoisted(() => ({ isLoading: false, isAuthenticated: false }));
+vi.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({ ...authState, login: vi.fn() }),
 }));
 
 const INSTAGRAM_URL =
@@ -21,6 +20,30 @@ const INSTAGRAM_URL =
 const TIKTOK_URL = "https://www.tiktok.com/@ateliermarie25?_r=1&_t=ZN-98H9buODbdu";
 
 describe("Footer", () => {
+  beforeEach(() => {
+    authState.isLoading = false;
+    authState.isAuthenticated = false;
+  });
+
+  it("shows Sign In only for a confirmed anonymous user", () => {
+    renderWithIntl(<Footer />);
+    expect(screen.getByRole("button", { name: "Sign In" })).toBeInTheDocument();
+  });
+
+  it("keeps account links and hides Sign In for an authenticated user", () => {
+    authState.isAuthenticated = true;
+    renderWithIntl(<Footer />);
+    expect(screen.queryByRole("button", { name: "Sign In" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "My Account" })).toHaveAttribute("href", "/account");
+    expect(screen.getByRole("link", { name: "My Orders" })).toHaveAttribute("href", "/orders");
+  });
+
+  it("hides Sign In during auth hydration", () => {
+    authState.isLoading = true;
+    renderWithIntl(<Footer />);
+    expect(screen.queryByRole("button", { name: "Sign In" })).not.toBeInTheDocument();
+  });
+
   it("links Contact to the localized /contact route", () => {
     renderWithIntl(<Footer />);
 

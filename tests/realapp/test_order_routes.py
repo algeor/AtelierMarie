@@ -141,7 +141,7 @@ class TestCreateOrder:
         data = resp.json()
         assert data["status"] == "pending"
         assert data["customer_email"] == "marie@example.com"
-        assert data["total_cents"] == 2500
+        assert data["total_cents"] == 2900
         assert len(data["items"]) == 1
         assert data["accounting_currency"] == "EUR"
         assert data["accounting_readiness_status"] == "review_required"
@@ -360,9 +360,12 @@ class TestCreateOrder:
             status = "open"
             payment_intent = None
 
+        captured_session = {}
+
         class FakeCheckoutSession:
             @staticmethod
             def create(**_kwargs):
+                captured_session.update(_kwargs)
                 return FakeSession()
 
         fake_stripe = types.ModuleType("stripe")
@@ -405,6 +408,11 @@ class TestCreateOrder:
         assert body["reserved_until"] is not None
         assert body["payment_return_token"]
         assert body["stripe_checkout_url"] == "https://checkout.example/route-card"
+
+        assert body["shipping_cents"] == 400
+        assert body["shipping_price_source"] == "fixed"
+        assert body["total_cents"] == body["items_total_cents"] + 400
+        assert captured_session["line_items"][0]["price_data"]["unit_amount"] == body["total_cents"]
 
     # 7.3: POST returns 400 on empty cart, 409 on stock issues
     async def test_checkout_empty_cart_400(self, app, db_path):
@@ -2139,3 +2147,59 @@ class TestOrderEmailAudit:
     async def test_audit_unknown_order_404(self, admin_order_client):
         resp = await admin_order_client.get("/v1/admin/orders/does-not-exist/emails")
         assert resp.status_code == 404
+
+
+class TestPaymentRecoveryConcurrency:
+    async def test_busy_payment_returns_conflict_without_consuming_creation_budget(
+        self, app, db_path, order_session_id
+    ):
+        from app.config import Settings
+        from app.models.delivery import DeliveryInfo
+        from app.services.order_service import checkout
+        from app.services.payment_service import PaymentInProgressError
+
+        _set_payment_settings(card_payments_enabled=True, pay_on_delivery_enabled=True)
+        with get_db() as conn:
+            order = checkout(
+                conn,
+                session_id=order_session_id,
+                customer_email="buyer@example.com",
+                customer_name="Buyer",
+                delivery=DeliveryInfo.model_validate(DELIVERY_OFFICE_ECONT),
+                notes=None,
+                payment_method="card",
+            )
+        settings = get_settings()
+        with (
+            patch(
+                "app.routes.orders.get_settings",
+                return_value=Settings(
+                    stripe_secret_key="sk_test_retry",  # pragma: allowlist secret
+                    stripe_webhook_secret="whsec_retry",  # pragma: allowlist secret
+                    stripe_success_url="https://shop.example/success",
+                    stripe_cancel_url="https://shop.example/cancel",
+                ),
+            ),
+            patch(
+                "app.services.payment_service.guard_checkout_session",
+                side_effect=PaymentInProgressError("busy"),
+            ),
+        ):
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                client.cookies.set(settings.session_cookie_name, order_session_id)
+                response = await client.post(
+                    f"/v1/orders/{order['id']}/stripe-session",
+                    json={"payment_return_token": order["payment_return_token"]},
+                )
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "PAYMENT_IN_PROGRESS"
+        with get_db() as conn:
+            assert (
+                conn.execute(
+                    "SELECT COUNT(*) AS n FROM payment_rate_limit_events "
+                    "WHERE action = 'stripe_session_create'"
+                ).fetchone()["n"]
+                == 0
+            )

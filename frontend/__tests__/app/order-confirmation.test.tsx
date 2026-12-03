@@ -1,5 +1,5 @@
 import React from "react";
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { renderWithIntl } from "../test-utils";
 
@@ -33,6 +33,8 @@ vi.mock("@/i18n/navigation", () => ({
 }));
 
 import { getOrder } from "@/lib/api";
+import { ApiError } from "@/lib/api-client";
+import type { OrderResponse } from "@/lib/types";
 import OrderConfirmationPage from "@/app/[locale]/orders/[id]/confirmation/page";
 
 const mockedGetOrder = vi.mocked(getOrder);
@@ -194,7 +196,7 @@ describe("Order Confirmation Page", () => {
   });
 
   it("shows 'Order not found' on error", async () => {
-    mockedGetOrder.mockRejectedValue(new Error("Not found"));
+    mockedGetOrder.mockRejectedValue(new ApiError({ error: { code: "NOT_FOUND", message: "Not found", details: null } }));
 
     renderWithIntl(<OrderConfirmationPage />);
 
@@ -233,5 +235,62 @@ describe("Order Confirmation Page", () => {
 
     renderWithIntl(<OrderConfirmationPage />);
     expect(mockRefreshCart).toHaveBeenCalled();
+  });
+});
+
+function pendingCard(overrides: Partial<OrderResponse> = {}): OrderResponse {
+  return {
+    id: "test-order-123", status: "pending", payment_method: "card", payment_status: "pending",
+    reserved_until: new Date(Date.now() + 900000).toISOString(),
+    items: [{ product_id: "candle-1", product_name: "Rose Candle", price_cents: 2500, quantity: 1 }],
+    items_total_cents: 2500, shipping_cents: 400, total_cents: 2900,
+    customer_email: "buyer@example.com", delivery_method: null,
+    ...overrides,
+  } as OrderResponse;
+}
+
+describe("Confirmation payment recovery", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("offers recovery with a preserved token and uses single navigation elements", async () => {
+    mockedGetOrder.mockResolvedValue(pendingCard());
+    const { container } = renderWithIntl(<OrderConfirmationPage />);
+    const retry = await screen.findByRole("link", { name: "Continue payment" });
+    expect(retry).toHaveAttribute("href", "/orders/test-order-123/retry-payment?payment_return_token=return-token");
+    expect(screen.getByRole("link", { name: "View order" })).toHaveAttribute("href", "/orders/test-order-123?payment_return_token=return-token");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("payment not yet confirmed");
+    expect(container.querySelector("a button")).toBeNull();
+  });
+
+  it("retains order details after a failed refresh and can refresh to paid", async () => {
+    mockedGetOrder.mockResolvedValueOnce(pendingCard())
+      .mockRejectedValueOnce(new ApiError({ error: { code: "NETWORK_ERROR", message: "offline", details: null } }))
+      .mockResolvedValueOnce(pendingCard({ payment_status: "paid" }));
+    renderWithIntl(<OrderConfirmationPage />);
+    await screen.findByText("Rose Candle");
+    fireEvent.click(screen.getByRole("button", { name: "Refresh payment status" }));
+    await screen.findByRole("alert");
+    expect(screen.getByText("Rose Candle")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh payment status" }));
+    expect(await screen.findByText("Payment received")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Continue payment" })).not.toBeInTheDocument();
+    expect(mockRefreshCart).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { status: "cancelled" }, { payment_status: "paid" }, { payment_status: "review_required" },
+    { reserved_until: "2020-01-01 12:00:00" },
+  ] as Partial<OrderResponse>[])("does not offer payment for terminal or expired orders %j", async (overrides) => {
+    mockedGetOrder.mockResolvedValue(pendingCard(overrides));
+    renderWithIntl(<OrderConfirmationPage />);
+    await screen.findByRole("link", { name: "View order" });
+    expect(screen.queryByRole("link", { name: "Continue payment" })).not.toBeInTheDocument();
+  });
+
+  it("distinguishes transient initial loading errors and offers refresh", async () => {
+    mockedGetOrder.mockRejectedValue(new ApiError({ error: { code: "NETWORK_ERROR", message: "offline", details: null } }));
+    renderWithIntl(<OrderConfirmationPage />);
+    expect(await screen.findByRole("heading", { name: "Could not load order" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh payment status" })).toBeEnabled();
   });
 });

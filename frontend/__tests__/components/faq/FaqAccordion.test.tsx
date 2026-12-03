@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { FaqAccordion, parseFaqAnswer } from "@/components/faq/FaqAccordion";
 
@@ -61,7 +62,8 @@ describe("FaqAccordion", () => {
     expect(screen.getByText("Second").tagName).toBe("LI");
   });
 
-  it("renders relative markdown links in answers", () => {
+  it("renders relative markdown links only in expanded accessible answers", async () => {
+    const user = userEvent.setup();
     render(
       <FaqAccordion
         items={[
@@ -75,11 +77,57 @@ describe("FaqAccordion", () => {
       />
     );
 
+    const trigger = screen.getByRole("button", { name: "Returns" });
+    const panel = document.getElementById(trigger.getAttribute("aria-controls")!);
+    expect(panel).toHaveAttribute("inert", "");
+    expect(panel).toHaveAttribute("aria-hidden", "true");
+    expect(screen.queryByRole("region", { name: "Returns" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Terms returns section" })).not.toBeInTheDocument();
+
+    trigger.focus();
+    await user.keyboard("{Enter}");
+
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(panel).not.toHaveAttribute("inert");
+    expect(screen.getByRole("region", { name: "Returns" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Terms returns section" })).toHaveAttribute(
       "href",
       "/en/terms#returns"
     );
+
+    await user.keyboard(" ");
+
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(panel).toHaveAttribute("inert", "");
+    expect(panel).toHaveAttribute("aria-hidden", "true");
+    expect(screen.queryByRole("link", { name: "Terms returns section" })).not.toBeInTheDocument();
   });
+
+  it.each(["Returns", "Shipping"])(
+    "moves focus out of the closing answer when activating %s",
+    (question) => {
+      render(
+        <FaqAccordion
+          items={[
+            { id: 1, question: "Returns", answer: "Read [Terms](/en/terms#returns)." },
+            { id: 2, question: "Shipping", answer: "Shipping information" },
+          ]}
+        />
+      );
+      const returns = screen.getByRole("button", { name: "Returns" });
+      fireEvent.click(returns);
+      screen.getByRole("link", { name: "Terms" }).focus();
+
+      const activatedTrigger = screen.getByRole("button", { name: question });
+      // A click need not focus its target, as on browsers with pointer focus disabled.
+      fireEvent.click(activatedTrigger);
+
+      expect(activatedTrigger).toHaveFocus();
+      expect(returns).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByRole("link", { name: "Terms" })).not.toBeInTheDocument();
+      expect(document.getElementById("faq-panel-1")).toHaveAttribute("inert", "");
+    }
+  );
 
   it("parses paragraphs and bullet groups", () => {
     expect(parseFaqAnswer("A line\ncontinued\n\n* One\n* Two")).toEqual([
