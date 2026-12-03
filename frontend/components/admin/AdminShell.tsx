@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { AdminPageGuide } from "@/components/admin/AdminPageGuide";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
@@ -10,24 +10,31 @@ import { cn } from "@/lib/utils";
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const tAdmin = useTranslations("admin");
   const tCommon = useTranslations("common");
+  const backgroundRef = useRef<HTMLDivElement>(null);
+  const [isMobile, setIsMobile] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
     const mediaQuery = window.matchMedia("(min-width: 1024px)");
-
     function syncSidebar(event: MediaQueryListEvent | MediaQueryList) {
+      setIsMobile(!event.matches);
       setSidebarOpen(event.matches);
     }
-
     syncSidebar(mediaQuery);
     mediaQuery.addEventListener("change", syncSidebar);
     return () => mediaQuery.removeEventListener("change", syncSidebar);
   }, []);
 
+  useEffect(() => {
+    if (isMobile && sidebarOpen) backgroundRef.current?.setAttribute("inert", "");
+    else backgroundRef.current?.removeAttribute("inert");
+  }, [isMobile, sidebarOpen]);
+
   return (
     <div className="admin-shell min-h-screen overflow-x-hidden bg-admin-page text-admin-text">
       <AdminSidebar open={sidebarOpen} onOpenChange={setSidebarOpen} />
+      <div ref={backgroundRef}>
       <header
         className={cn(
           "fixed inset-x-0 top-0 z-40 border-b border-admin-border/50 bg-admin-page/95 backdrop-blur transition-[left] duration-200 motion-reduce:transition-none",
@@ -68,6 +75,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           {children}
         </div>
       </main>
+      </div>
     </div>
   );
 }

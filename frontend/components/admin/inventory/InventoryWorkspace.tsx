@@ -193,7 +193,7 @@ function SectionTitle({ title, subtitle, info }: { title: string; subtitle?: str
     <div>
       <div className="flex items-center gap-2">
         <h2 className="font-heading text-lg font-semibold text-charcoal">{title}</h2>
-        {info && <AdminInfoPopover content={info} />}
+        {info && <AdminInfoPopover content={info} fieldLabel={title} />}
       </div>
       {subtitle && <p className="mt-1 text-sm text-soft-brown">{subtitle}</p>}
     </div>
@@ -234,7 +234,7 @@ function CheckboxField({ name, label, info, defaultChecked }: { name: string; la
         <input name={name} type="checkbox" defaultChecked={defaultChecked} />
         {label}
       </label>
-      <AdminInfoPopover content={info} />
+      <AdminInfoPopover content={info} fieldLabel={label} />
     </span>
   );
 }

@@ -16,7 +16,8 @@
     "previous": "Previous",
     "page": "Page {current} of {total}",
     "required": "Required",
-    "all": "All"
+    "all": "All",
+    "formErrorSummary": "Please correct the following errors"
   },
   "nav": {
     "home": "Home",
@@ -1434,6 +1435,51 @@
               "meaning": "Reduction from the normal price."
             }
           ]
+        },
+        "privacy": {
+          "title": "Privacy",
+          "purpose": "Edit the public Privacy Policy in English and Bulgarian.",
+          "steps": [
+            "Update the page copy and policy sections.",
+            "Check both language versions.",
+            "Save and review the public Privacy Policy."
+          ],
+          "watch": [
+            "Changes are visible to customers after saving.",
+            "Review changes to legal meaning before saving."
+          ],
+          "glossary": [
+            {
+              "term": "Section",
+              "meaning": "One part of the Privacy Policy."
+            }
+          ]
+        },
+        "seoPages": {
+          "title": "SEO pages",
+          "purpose": "Manage landing-page content, search titles and descriptions in both languages.",
+          "steps": [
+            "Choose the page to edit.",
+            "Review content, search title and description in both languages.",
+            "Save and review the public page."
+          ],
+          "watch": [
+            "Keep search descriptions accurate and specific to the page.",
+            "Check visibility settings before saving."
+          ],
+          "glossary": [
+            {
+              "term": "SEO",
+              "meaning": "How a page is described to search engines."
+            }
+          ]
+        },
+        "generic": {
+          "title": "Page help",
+          "purpose": "Use the field labels and information buttons for guidance on this page.",
+          "steps": [],
+          "watch": [],
+          "glossary": []
         }
       }
     },
@@ -2438,7 +2484,8 @@
       "discountPercentRange": "Discount must be between 1 and 99",
       "discountWindowOrder": "Discount start must be before the end",
       "discountPercentRequired": "Enter a discount percent when setting a schedule",
-      "safetyTextTooLong": "Safety and care text must be 2000 characters or fewer"
+      "safetyTextTooLong": "Safety and care text must be 2000 characters or fewer",
+      "numberConstraint": "Enter a valid value within the field’s limits."
     },
     "errors": {
       "saveProduct": "Failed to save product",
@@ -2497,7 +2544,8 @@
       "renameEnPrompt": "New English name:",
       "renameBgPrompt": "New Bulgarian name (leave blank for none):",
       "deleteConfirm": "Delete \"{name}\"? This cannot be undone.",
-      "inUse": "\"{name}\" is still used by products. Reassign or deactivate it instead of deleting."
+      "inUse": "\"{name}\" is still used by products. Reassign or deactivate it instead of deleting.",
+      "tableLabel": "Taxonomy terms"
     },
     "faq": {
       "title": "FAQ",
@@ -2784,7 +2832,9 @@
         "removed": "Removed"
       },
       "confirmDeleteTitle": "Delete campaign?",
-      "filterRequired": "Select at least one filter criterion."
+      "filterRequired": "Select at least one filter criterion.",
+      "productsLoadError": "Products could not be loaded. Try again.",
+      "noProductMatches": "No matching products on this page."
     },
     "safetySectionTitle": "Product safety",
     "safetySectionHelp": "Optional safety and care text shown on the product page.",
@@ -3015,7 +3065,8 @@
         "statusNotSupported": "Order status is not supported for label creation.",
         "unknown": "Unknown blocker. Check order and Econt settings."
       }
-    }
+    },
+    "moreInfoAbout": "More information about {field}"
   },
   "locale": {
     "changeLanguage": "Change language",

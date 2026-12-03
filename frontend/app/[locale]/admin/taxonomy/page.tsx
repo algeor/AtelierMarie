@@ -50,7 +50,7 @@ export default function TaxonomyPage() {
               onKeyDown={(e) => onTabKeyDown(e, index)}
               onClick={() => setActiveKind(tab.kind)}
               className={cn(
-                "-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors",
+                "-mb-px min-h-11 lg:min-h-0 border-b-2 px-4 py-2 text-sm font-medium transition-colors",
                 selected
                   ? "border-muted-gold text-charcoal"
                   : "border-transparent text-soft-brown hover:text-charcoal"

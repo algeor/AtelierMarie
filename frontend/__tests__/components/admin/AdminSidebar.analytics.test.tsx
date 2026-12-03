@@ -1,6 +1,6 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { renderWithIntl } from "../../test-utils";
@@ -19,6 +19,7 @@ vi.mock("@/i18n/navigation", () => ({
 }));
 
 vi.mock("@/lib/api", () => ({
+  getAdminSeoLandingPages: vi.fn(async () => ({ pages: [] })),
   getAdminAbout: vi.fn(async () => ({
     sections: [{ slug: "hero", heading_en: "Atelier hero" }],
   })),
@@ -36,6 +37,8 @@ vi.mock("@/lib/api", () => ({
     sections: [{ slug: "controls", title_en: "Cookie controls", body_en: ["One"] }],
   })),
 }));
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("AdminSidebar nav", () => {
   beforeEach(() => {
@@ -116,4 +119,26 @@ describe("AdminSidebar nav", () => {
     await user.click(screen.getByRole("button", { name: /expand pages/i }));
     expect(screen.getByRole("link", { name: "Atelier" })).toBeInTheDocument();
   });
+});
+
+
+it("removes closed navigation from accessibility and restores focus on mobile dismissal", async () => {
+  vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+  const user = userEvent.setup();
+  const { container } = renderWithIntl(<AdminShell><button>Workspace action</button></AdminShell>);
+  await waitFor(() => expect(container.querySelector("aside")).toHaveAttribute("inert"));
+  expect(screen.queryByRole("link", { name: "Orders" })).not.toBeInTheDocument();
+  const opener = screen.getByRole("button", { name: "Open navigation menu" });
+  await user.click(opener);
+  const close = screen.getByRole("button", { name: "Close navigation menu" });
+  await waitFor(() => expect(close).toHaveFocus());
+  expect(screen.getByRole("button", { name: "Workspace action", hidden: true }).closest("[inert]")).not.toBeNull();
+  await user.keyboard("{Shift>}{Tab}{/Shift}");
+  expect(container.querySelector("aside")?.contains(document.activeElement)).toBe(true);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(opener).toHaveFocus());
+  expect(container.querySelector("aside")).toHaveAttribute("inert");
+  await user.click(opener);
+  await user.click(screen.getByRole("link", { name: "Orders" }));
+  await waitFor(() => expect(opener).toHaveFocus());
 });

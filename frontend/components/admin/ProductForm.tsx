@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { Link, useRouter } from "@/i18n/navigation";
 import { Button } from "@/components/ui/Button";
 import { DeleteIconButton } from "@/components/ui/DeleteIconButton";
+import { FormErrorSummary } from "@/components/ui/FormErrorSummary";
 import { Input } from "@/components/ui/Input";
 import { AdminFieldLabel } from "@/components/admin/AdminFieldLabel";
 import { AdminInfoPopover } from "@/components/admin/AdminInfoPopover";
@@ -66,18 +67,6 @@ const MAX_SAFETY_TEXT_LENGTH = 2000;
 // Mirrors the backend MAX_WEIGHT_GRAMS bound (app/models/products.py).
 const MAX_WEIGHT_GRAMS = 100_000;
 
-/** Convert a EUR string (e.g., "32.50") to cents without floating-point errors. */
-function eurToCents(value: string): number {
-  const trimmed = value.trim();
-  if (!trimmed) return 0;
-  const parts = trimmed.split(".");
-  const whole = parseInt(parts[0] || "0", 10);
-  const fracStr = (parts[1] || "").padEnd(2, "0").slice(0, 2);
-  const frac = parseInt(fracStr, 10);
-  if (isNaN(whole) || isNaN(frac)) return 0;
-  return whole * 100 + (whole < 0 ? -frac : frac);
-}
-
 /** Format a Date into a `datetime-local` input value (browser-local time). */
 function toDatetimeLocal(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -107,6 +96,9 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [validationActive, setValidationActive] = useState(false);
+  const [focusRequest, setFocusRequest] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [images, setImages] = useState<ProductImage[]>(product?.images ?? []);
   const [deletedImageIds, setDeletedImageIds] = useState<string[]>([]);
@@ -274,18 +266,24 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
     };
   }, [pendingImageFiles]);
 
-  function validate(): boolean {
+  function submissionSnapshot(): ProductFormData {
+    return { ...formData, price_cents: Math.round(Number(priceDisplay) * 100), weight_grams: Number(weightDisplay) };
+  }
+
+  function validate(): Record<string, string> {
+    const data = submissionSnapshot();
     const newErrors: Record<string, string> = {};
-    const remainingImageCount = images.length + formData.image_files.length;
-    if (!formData.name_en.trim()) newErrors.name_en = t("validation.nameEnRequired");
-    if (!formData.id.trim() && !product) newErrors.id = t("validation.idRequired");
-    if (!product && formData.id.trim() && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(formData.id)) {
+    const remainingImageCount = images.length + data.image_files.length;
+    if (!data.name_en.trim()) newErrors.name_en = t("validation.nameEnRequired");
+    if (!data.id.trim() && !product) newErrors.id = t("validation.idRequired");
+    if (!product && data.id.trim() && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(data.id)) {
       newErrors.id = t("validation.idFormat");
     }
-    if (formData.price_cents <= 0) newErrors.price_cents = t("validation.pricePositive");
-    if (!formData.product_type) newErrors.product_type = t("validation.productTypeRequired");
-    if (formData.stock < 0) newErrors.stock = t("validation.stockNonNegative");
-    if (formData.weight_grams < 1 || formData.weight_grams > MAX_WEIGHT_GRAMS) {
+    if (!priceDisplay.trim() || !Number.isFinite(data.price_cents) || data.price_cents <= 0) newErrors.price_cents = t("validation.pricePositive");
+    if (!data.product_type) newErrors.product_type = t("validation.productTypeRequired");
+    if (data.stock < 0) newErrors.stock = t("validation.stockNonNegative");
+    else if (!Number.isInteger(data.stock)) newErrors.stock = t("validation.numberConstraint");
+    if (!Number.isInteger(data.weight_grams) || data.weight_grams < 1 || data.weight_grams > MAX_WEIGHT_GRAMS) {
       newErrors.weight_grams = t("validation.weightRange");
     }
     for (const field of [
@@ -301,22 +299,22 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
     if (remainingImageCount > 6) {
       newErrors.image_files = t("validation.maxImages");
     }
-    if (formData.is_active && remainingImageCount === 0) {
+    if (data.is_active && remainingImageCount === 0) {
       newErrors.image_files = t("validation.activeProductNeedsImage");
       newErrors.is_active = t("validation.activeProductNeedsImage");
     }
-    for (const file of formData.image_files) {
+    for (const file of data.image_files) {
       const validType = ["image/jpeg", "image/png"].includes(file.type);
       if (!validType) newErrors.image_files = t("validation.imageType");
       if (file.size > MAX_IMAGE_SIZE) {
         newErrors.image_files = t("validation.imageSize");
       }
     }
-    if (formData.video_file) {
-      if (!formData.video_file.type.startsWith("video/")) {
+    if (data.video_file) {
+      if (!data.video_file.type.startsWith("video/")) {
         newErrors.video_file = t("validation.videoType");
       }
-      if (formData.video_file.size > MAX_VIDEO_SIZE) {
+      if (data.video_file.size > MAX_VIDEO_SIZE) {
         newErrors.video_file = t("validation.videoSize");
       }
     }
@@ -333,14 +331,25 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
     } else if (discountStart || discountEnd) {
       newErrors.discount_percent = t("validation.discountPercentRequired");
     }
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    if (data.days_to_craft !== null && (!Number.isInteger(data.days_to_craft) || data.days_to_craft < 1)) newErrors.days_to_craft = t("validation.numberConstraint");
+    if (!Number.isInteger(data.video_sort_order) || data.video_sort_order < 0) newErrors.video_sort_order = t("validation.numberConstraint");
+    for (const input of formRef.current?.querySelectorAll<HTMLInputElement>("input[data-validation-field]") ?? []) {
+      const field = input.dataset.validationField!;
+      if (!input.disabled && !input.validity.valid && !newErrors[field]) newErrors[field] = t("validation.numberConstraint");
+    }
+    return newErrors;
   }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (pendingImageFiles || cropQueue.length > 0) return;
-    if (!validate()) return;
+    const nextErrors = validate();
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length) {
+      setValidationActive(true);
+      setFocusRequest((request) => request + 1);
+      return;
+    }
 
     setIsSubmitting(true);
     setError(null);
@@ -354,7 +363,7 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
             discount_starts_at: localInputToUtcIso(discountStart),
             discount_ends_at: localInputToUtcIso(discountEnd),
           };
-      await onSubmit({ ...formData, ...discountFields });
+      await onSubmit({ ...submissionSnapshot(), ...discountFields });
       const successParam = product ? "updated" : "created";
       router.push(`/admin/products?success=${successParam}`);
     } catch (err) {
@@ -369,14 +378,13 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
     value: ProductFormData[K]
   ) {
     setFormData((prev) => ({ ...prev, [field]: value }));
-    if (errors[field]) {
-      setErrors((prev) => {
-        const next = { ...prev };
-        delete next[field];
-        return next;
-      });
-    }
   }
+
+  useEffect(() => {
+    if (validationActive) setErrors(validate());
+    // Revalidate after edits without requesting focus again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [validationActive, formData, priceDisplay, weightDisplay, discountPercent, discountStart, discountEnd, images]);
 
   function syncImages(nextImages: ProductImage[], nextDeleted = deletedImageIds) {
     const normalizedImages = nextImages.some((image) => image.is_primary)
@@ -534,12 +542,31 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
   const discountPreviewCents = showDiscountPreview
     ? Math.max(1, Math.floor((formData.price_cents * (100 - percentNum) + 50) / 100))
     : 0;
-  const fieldInfo = (content: string) => <AdminInfoPopover content={content} />;
+  const summaryFields = [
+    ["id", "productId", "id"],
+    ["name_en", "nameEn", "name_en"],
+    ["safety_warnings_en", "safetyWarningsEn", "safety_warnings_en"],
+    ["safety_warnings_bg", "safetyWarningsBg", "safety_warnings_bg"],
+    ["care_instructions_en", "careInstructionsEn", "care_instructions_en"],
+    ["care_instructions_bg", "careInstructionsBg", "care_instructions_bg"],
+    ["product_type", "productType", "product_type"],
+    ["video_sort_order", "video.sortOrder", "video_sort_order"],
+    ["video_file", "video.title", "video_file"],
+    ["price_cents", "priceEur", "price_cents"],
+    ["stock", "stock", "stock"],
+    ["weight_grams", "weightGrams", "weight_grams"],
+    ["image_files", "productImage", "product-images-group"],
+    ["days_to_craft", "daysToCraft", "days_to_craft"],
+    ["discount_percent", "discount.percent", "discount_percent"],
+    ["discount_window", "discount.startsAt", "discount_starts_at"]
+  ] as const;
+  const fieldInfo = (content: string, fieldLabel: string) => <AdminInfoPopover content={content} fieldLabel={fieldLabel} />;
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form ref={formRef} noValidate onSubmit={handleSubmit} className="space-y-6">
+      <FormErrorSummary focusRequest={focusRequest} items={summaryFields.flatMap(([field, label, targetId]) => errors[field] ? [{ id: field, label: t(label), message: errors[field], targetId }] : [])} />
       {error && (
-        <div className="rounded-brand border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+        <div role="alert" className="rounded-brand border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           {error}
         </div>
       )}
@@ -555,8 +582,8 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
       {/* Product ID (only on create) */}
       {!product && (
         <Input
-          label={t("productId")}
-          labelExtra={fieldInfo(t("fieldHelp.productId"))}
+          id="id" label={t("productId")}
+          labelExtra={fieldInfo(t("fieldHelp.productId"), t("productId"))}
           placeholder={t("productIdPlaceholder")}
           value={formData.id}
           onChange={(e) => updateField("id", e.target.value)}
@@ -568,8 +595,8 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
       <div className="grid gap-6 sm:grid-cols-2">
         <div className="relative">
           <Input
-            label={t("nameEn")}
-            labelExtra={fieldInfo(t("fieldHelp.nameEn"))}
+            id="name_en" label={t("nameEn")}
+            labelExtra={fieldInfo(t("fieldHelp.nameEn"), t("nameEn"))}
             placeholder={t("nameEnPlaceholder")}
             value={formData.name_en}
             onChange={(e) => updateField("name_en", e.target.value)}
@@ -585,7 +612,7 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
           <Input
             id="name_bg"
             label={t("nameBg")}
-            labelExtra={<>{fieldInfo(t("fieldHelp.nameBg"))}<MissingBgLabel show={isMissingTranslation(formData.name_en, formData.name_bg)} /></>}
+            labelExtra={<>{fieldInfo(t("fieldHelp.nameBg"), t("nameBg"))}<MissingBgLabel show={isMissingTranslation(formData.name_en, formData.name_bg)} /></>}
             placeholder={t("nameBgPlaceholder")}
             value={formData.name_bg}
             onChange={(e) => updateField("name_bg", e.target.value)}
@@ -641,7 +668,7 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
       <div className="space-y-4 rounded-brand border border-champagne-beige p-4">
         <div className="flex items-center gap-2">
           <h2 className="font-heading text-lg text-charcoal">{t("safetySectionTitle")}</h2>
-          <AdminInfoPopover content={t("safetySectionHelp")} />
+          <AdminInfoPopover content={t("safetySectionHelp")} fieldLabel={t("safetySectionTitle")} />
         </div>
         <div className="grid gap-6 sm:grid-cols-2">
           <div>
@@ -650,6 +677,8 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
             </AdminFieldLabel>
             <textarea
               id="safety_warnings_en"
+              aria-invalid={errors.safety_warnings_en ? "true" : undefined}
+              aria-describedby={errors.safety_warnings_en ? "safety_warnings_en-error" : undefined}
               value={formData.safety_warnings_en}
               onChange={(e) => updateField("safety_warnings_en", e.target.value)}
               rows={3}
@@ -657,7 +686,7 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
               className="w-full rounded-brand border border-champagne-beige bg-cream px-3 py-2 text-soft-brown placeholder:text-soft-brown/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown focus-visible:ring-offset-2"
               placeholder={t("safetyWarningsEnPlaceholder")}
             />
-            {errors.safety_warnings_en && <p className="mt-1.5 text-sm text-red-700">{errors.safety_warnings_en}</p>}
+            {errors.safety_warnings_en && <p id="safety_warnings_en-error" className="mt-1.5 text-sm text-red-700">{errors.safety_warnings_en}</p>}
           </div>
           <div>
             <AdminFieldLabel htmlFor="safety_warnings_bg" info={t("fieldHelp.safetyWarnings")} extra={<MissingBgLabel show={isMissingTranslation(formData.safety_warnings_en, formData.safety_warnings_bg)} />}>
@@ -665,6 +694,8 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
             </AdminFieldLabel>
             <textarea
               id="safety_warnings_bg"
+              aria-invalid={errors.safety_warnings_bg ? "true" : undefined}
+              aria-describedby={errors.safety_warnings_bg ? "safety_warnings_bg-error" : undefined}
               value={formData.safety_warnings_bg}
               onChange={(e) => updateField("safety_warnings_bg", e.target.value)}
               rows={3}
@@ -672,7 +703,7 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
               className="w-full rounded-brand border border-champagne-beige bg-cream px-3 py-2 text-soft-brown placeholder:text-soft-brown/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown focus-visible:ring-offset-2"
               placeholder={t("safetyWarningsBgPlaceholder")}
             />
-            {errors.safety_warnings_bg && <p className="mt-1.5 text-sm text-red-700">{errors.safety_warnings_bg}</p>}
+            {errors.safety_warnings_bg && <p id="safety_warnings_bg-error" className="mt-1.5 text-sm text-red-700">{errors.safety_warnings_bg}</p>}
           </div>
           <div>
             <AdminFieldLabel htmlFor="care_instructions_en" info={t("fieldHelp.careInstructions")}>
@@ -680,6 +711,8 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
             </AdminFieldLabel>
             <textarea
               id="care_instructions_en"
+              aria-invalid={errors.care_instructions_en ? "true" : undefined}
+              aria-describedby={errors.care_instructions_en ? "care_instructions_en-error" : undefined}
               value={formData.care_instructions_en}
               onChange={(e) => updateField("care_instructions_en", e.target.value)}
               rows={3}
@@ -687,7 +720,7 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
               className="w-full rounded-brand border border-champagne-beige bg-cream px-3 py-2 text-soft-brown placeholder:text-soft-brown/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown focus-visible:ring-offset-2"
               placeholder={t("careInstructionsEnPlaceholder")}
             />
-            {errors.care_instructions_en && <p className="mt-1.5 text-sm text-red-700">{errors.care_instructions_en}</p>}
+            {errors.care_instructions_en && <p id="care_instructions_en-error" className="mt-1.5 text-sm text-red-700">{errors.care_instructions_en}</p>}
           </div>
           <div>
             <AdminFieldLabel htmlFor="care_instructions_bg" info={t("fieldHelp.careInstructions")} extra={<MissingBgLabel show={isMissingTranslation(formData.care_instructions_en, formData.care_instructions_bg)} />}>
@@ -695,6 +728,8 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
             </AdminFieldLabel>
             <textarea
               id="care_instructions_bg"
+              aria-invalid={errors.care_instructions_bg ? "true" : undefined}
+              aria-describedby={errors.care_instructions_bg ? "care_instructions_bg-error" : undefined}
               value={formData.care_instructions_bg}
               onChange={(e) => updateField("care_instructions_bg", e.target.value)}
               rows={3}
@@ -702,7 +737,7 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
               className="w-full rounded-brand border border-champagne-beige bg-cream px-3 py-2 text-soft-brown placeholder:text-soft-brown/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown focus-visible:ring-offset-2"
               placeholder={t("careInstructionsBgPlaceholder")}
             />
-            {errors.care_instructions_bg && <p className="mt-1.5 text-sm text-red-700">{errors.care_instructions_bg}</p>}
+            {errors.care_instructions_bg && <p id="care_instructions_bg-error" className="mt-1.5 text-sm text-red-700">{errors.care_instructions_bg}</p>}
           </div>
         </div>
       </div>
@@ -715,6 +750,8 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
           </AdminFieldLabel>
           <select
             id="product_type"
+              aria-invalid={errors.product_type ? "true" : undefined}
+              aria-describedby={errors.product_type ? "product_type-error" : undefined}
             value={formData.product_type}
             onChange={(e) => updateField("product_type", e.target.value)}
             className="h-10 w-full rounded-brand border border-champagne-beige bg-cream px-3 text-soft-brown focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown focus-visible:ring-offset-2"
@@ -728,7 +765,7 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
             ))}
           </select>
           {errors.product_type && (
-            <p className="mt-1.5 text-sm text-red-700">{errors.product_type}</p>
+            <p id="product_type-error" className="mt-1.5 text-sm text-red-700">{errors.product_type}</p>
           )}
         </div>
         <div className="w-full">
@@ -792,7 +829,7 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="font-heading text-lg text-charcoal">{t("video.title")}</h2>
-                <AdminInfoPopover content={t("fieldHelp.video")} />
+                <AdminInfoPopover content={t("fieldHelp.video")} fieldLabel={t("video.title")} />
               </div>
               {product?.video && !videoDeleted && (
                 <p className="mt-1 text-xs text-soft-brown/70">
@@ -822,21 +859,26 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
             </div>
           )}
           <Input
-            label={t("video.sortOrder")}
-            labelExtra={fieldInfo(t("fieldHelp.videoSortOrder"))}
+            id="video_sort_order" data-validation-field="video_sort_order" label={t("video.sortOrder")}
+            labelExtra={fieldInfo(t("fieldHelp.videoSortOrder"), t("video.sortOrder"))}
             type="number"
             min="0"
             step="1"
             value={String(formData.video_sort_order)}
-            onChange={(e) => updateField("video_sort_order", Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+            onChange={(e) => updateField("video_sort_order", Number(e.target.value))}
+          error={errors.video_sort_order}
           />
           <input
+            id="video_file"
+            aria-label={t("video.title")}
+            aria-invalid={errors.video_file ? "true" : undefined}
+            aria-describedby={errors.video_file ? "video_file-error" : undefined}
             type="file"
             accept="video/*"
             onChange={(e) => setVideoFile(e.target.files?.[0] ?? null)}
             className="block w-full rounded-brand border border-champagne-beige bg-cream px-3 py-2 text-sm text-soft-brown file:mr-4 file:rounded-brand file:border-0 file:bg-charcoal file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-warm-ivory hover:file:bg-soft-brown focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown focus-visible:ring-offset-2"
           />
-          {errors.video_file && <p className="text-sm text-red-700">{errors.video_file}</p>}
+          {errors.video_file && <p id="video_file-error" className="text-sm text-red-700">{errors.video_file}</p>}
           {formData.video_file && (
             <p className="text-xs text-soft-brown/70">
               {t("video.selected", { name: formData.video_file.name })}
@@ -845,8 +887,8 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
           {videoDeleted && <p className="text-xs text-soft-brown/70">{t("video.deleteQueued")}</p>}
         </div>
         <Input
-          label={t("priceEur")}
-          labelExtra={fieldInfo(t("fieldHelp.price"))}
+          id="price_cents" data-validation-field="price_cents" label={t("priceEur")}
+          labelExtra={fieldInfo(t("fieldHelp.price"), t("priceEur"))}
           type="number"
           step="0.01"
           min="0"
@@ -854,22 +896,23 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
           value={priceDisplay}
           onChange={(e) => setPriceDisplay(e.target.value)}
           onBlur={(e) => {
-            const cents = eurToCents(e.target.value);
+            if (!e.target.validity.valid || !e.target.value) return;
+            const cents = Math.round(Number(e.target.value) * 100);
             updateField("price_cents", cents);
-            setPriceDisplay(cents > 0 ? (cents / 100).toFixed(2) : "");
+            setPriceDisplay(cents > 0 ? (cents / 100).toFixed(2) : e.target.value);
           }}
           error={errors.price_cents}
         />
         <Input
-          label={t("stock")}
-          labelExtra={fieldInfo(t("fieldHelp.stock"))}
+          id="stock" data-validation-field="stock" label={t("stock")}
+          labelExtra={fieldInfo(t("fieldHelp.stock"), t("stock"))}
           type="number"
           min="0"
           step="1"
           disabled={ledgerManaged}
           value={String(formData.stock)}
           onChange={(e) => {
-            if (!ledgerManaged) updateField("stock", Math.max(0, Math.floor(Number(e.target.value) || 0)));
+            if (!ledgerManaged) updateField("stock", Number(e.target.value));
           }}
           error={errors.stock}
         />
@@ -891,8 +934,8 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
         )}
         <div className="w-full">
           <Input
-            label={t("weightGrams")}
-            labelExtra={fieldInfo(t("fieldHelp.weight"))}
+            id="weight_grams" data-validation-field="weight_grams" label={t("weightGrams")}
+            labelExtra={fieldInfo(t("fieldHelp.weight"), t("weightGrams"))}
             type="number"
             min="1"
             max={String(MAX_WEIGHT_GRAMS)}
@@ -900,18 +943,15 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
             value={weightDisplay}
             onChange={(e) => setWeightDisplay(e.target.value)}
             onBlur={(e) => {
-              const parsed = Math.floor(Number(e.target.value));
-              const clamped =
-                Number.isFinite(parsed) && parsed >= 1
-                  ? Math.min(MAX_WEIGHT_GRAMS, parsed)
-                  : formData.weight_grams;
-              updateField("weight_grams", clamped);
-              setWeightDisplay(String(clamped));
+              if (!e.target.validity.valid || !e.target.value) return;
+              const parsed = Number(e.target.value);
+              updateField("weight_grams", parsed);
+              setWeightDisplay(String(parsed));
             }}
             error={errors.weight_grams}
           />
         </div>
-        <div className="sm:col-span-2 space-y-3">
+        <div data-field-group id="product-images-group" tabIndex={-1} aria-label={t("productImage")} aria-invalid={errors.image_files ? "true" : undefined} aria-describedby={errors.image_files ? "image_files-error" : undefined} className="sm:col-span-2 space-y-3">
           <AdminFieldLabel htmlFor="image_file" info={t("fieldHelp.productImage")}>
             {t("productImage")}
           </AdminFieldLabel>
@@ -949,6 +989,8 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
           )}
           <input
             id="image_file"
+            aria-invalid={errors.image_files ? "true" : undefined}
+            aria-describedby={errors.image_files ? "image_files-error" : undefined}
             type="file"
             accept="image/jpeg,image/png"
             multiple
@@ -960,7 +1002,7 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
             className="block w-full rounded-brand border border-champagne-beige bg-cream px-3 py-2 text-sm text-soft-brown file:mr-4 file:rounded-brand file:border-0 file:bg-charcoal file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-warm-ivory hover:file:bg-soft-brown focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown focus-visible:ring-offset-2"
           />
           {errors.image_files && (
-            <p className="mt-1.5 text-sm text-red-700">{errors.image_files}</p>
+            <p id="image_files-error" className="mt-1.5 text-sm text-red-700">{errors.image_files}</p>
           )}
           {formData.image_files.length > 0 && (
             <p className="mt-1.5 text-xs text-soft-brown/70">
@@ -1068,23 +1110,24 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
         </div>
         <Input
           label={t("materials")}
-          labelExtra={fieldInfo(t("fieldHelp.materials"))}
+          labelExtra={fieldInfo(t("fieldHelp.materials"), t("materials"))}
           placeholder={t("materialsPlaceholder")}
           value={formData.materials}
           onChange={(e) => updateField("materials", e.target.value)}
         />
         <Input
-          label={t("daysToCraft")}
-          labelExtra={fieldInfo(t("fieldHelp.daysToCraft"))}
+          id="days_to_craft" data-validation-field="days_to_craft" label={t("daysToCraft")}
+          labelExtra={fieldInfo(t("fieldHelp.daysToCraft"), t("daysToCraft"))}
           type="number"
           min="1"
           placeholder={t("optional")}
           value={formData.days_to_craft !== null ? String(formData.days_to_craft) : ""}
           onChange={(e) => {
-            const val = e.target.value ? parseInt(e.target.value) : null;
+            const val = e.target.value ? Number(e.target.value) : null;
             updateField("days_to_craft", val);
           }}
-        />
+        error={errors.days_to_craft}
+          />
       </div>
 
       <div className="flex items-center gap-2">
@@ -1098,36 +1141,27 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
         <label htmlFor="is_featured" className="text-sm text-soft-brown">
           {t("featuredProduct")}
         </label>
-        <AdminInfoPopover content={t("fieldHelp.featuredProduct")} />
+        <AdminInfoPopover content={t("fieldHelp.featuredProduct")} fieldLabel={t("featuredProduct")} />
       </div>
-      {errors.is_active && (
-        <p className="-mt-4 text-sm text-red-700">{errors.is_active}</p>
-      )}
+
 
       {/* Discount */}
       <div className="space-y-4 rounded-brand border border-champagne-beige p-4">
         <div className="flex items-center gap-2">
           <h2 className="font-heading text-lg text-charcoal">{t("discount.title")}</h2>
-          <AdminInfoPopover content={t("discount.help")} />
+          <AdminInfoPopover content={t("discount.help")} fieldLabel={t("discount.title")} />
         </div>
         <div className="grid gap-6 sm:grid-cols-3">
           <Input
-            label={t("discount.percent")}
-            labelExtra={fieldInfo(t("fieldHelp.discountPercent"))}
+            id="discount_percent" data-validation-field="discount_percent" label={t("discount.percent")}
+            labelExtra={fieldInfo(t("fieldHelp.discountPercent"), t("discount.percent"))}
             type="number"
             min="1"
             max="99"
             step="1"
             placeholder={t("optional")}
             value={discountPercent}
-            onChange={(e) => {
-              setDiscountPercent(e.target.value);
-              setErrors((prev) => {
-                const next = { ...prev };
-                delete next.discount_percent;
-                return next;
-              });
-            }}
+            onChange={(e) => setDiscountPercent(e.target.value)}
             error={errors.discount_percent}
           />
           <div className="w-full">
@@ -1136,6 +1170,9 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
             </AdminFieldLabel>
             <input
               id="discount_starts_at"
+              data-validation-field="discount_window"
+              aria-invalid={errors.discount_window ? "true" : undefined}
+              aria-describedby={errors.discount_window ? "discount_window-error" : undefined}
               type="datetime-local"
               value={discountStart}
               onChange={(e) => setDiscountStart(e.target.value)}
@@ -1148,6 +1185,9 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
             </AdminFieldLabel>
             <input
               id="discount_ends_at"
+              data-validation-field="discount_window"
+              aria-invalid={errors.discount_window ? "true" : undefined}
+              aria-describedby={errors.discount_window ? "discount_window-error" : undefined}
               type="datetime-local"
               value={discountEnd}
               onChange={(e) => setDiscountEnd(e.target.value)}
@@ -1156,7 +1196,7 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
           </div>
         </div>
         {errors.discount_window && (
-          <p className="text-sm text-red-700">{errors.discount_window}</p>
+          <p id="discount_window-error" className="text-sm text-red-700">{errors.discount_window}</p>
         )}
         {showDiscountPreview && (
           <p className="text-sm text-soft-brown">
@@ -1169,6 +1209,8 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
         <input
           type="checkbox"
           id="is_active"
+          aria-invalid={errors.is_active ? "true" : undefined}
+          aria-describedby={errors.is_active ? "is_active-error" : undefined}
           checked={formData.is_active}
           onChange={(e) => updateField("is_active", e.target.checked)}
           className="h-4 w-4 rounded border-champagne-beige text-muted-gold focus:ring-muted-gold"
@@ -1176,8 +1218,10 @@ export function ProductForm({ product, onSubmit, submitLabel }: ProductFormProps
         <label htmlFor="is_active" className="text-sm text-soft-brown">
           {t("activeProduct")}
         </label>
-        <AdminInfoPopover content={t("fieldHelp.activeProduct")} />
+        <AdminInfoPopover content={t("fieldHelp.activeProduct")} fieldLabel={t("activeProduct")} />
       </div>
+
+      {errors.is_active && <p id="is_active-error" className="text-sm text-red-700">{errors.is_active}</p>}
 
       <div className="flex items-center gap-3 border-t border-champagne-beige pt-6">
         <Button type="submit" isLoading={isSubmitting} disabled={Boolean(pendingImageFiles)}>

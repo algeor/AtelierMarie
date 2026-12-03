@@ -294,3 +294,54 @@ describe("ProductBulkDiscountBar", () => {
     });
   });
 });
+
+describe("Campaign product-load recovery", () => {
+  beforeEach(() => { vi.clearAllMocks(); mockedGetAdminProducts.mockReset(); });
+
+  it("shows a retryable load error and keeps draft fields through retry", async () => {
+    mockedGetAdminProducts.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ products: [adminProduct("one", "One candle")], total: 1, page: 1, limit: 100 });
+    renderWithIntl(<CampaignForm campaign={null} onSaved={vi.fn()} onCancel={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Campaign name"), { target: { value: "Draft" } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Products could not be loaded");
+    expect(screen.queryByText(/Create your first product/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByLabelText(/One candle/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Campaign name")).toHaveValue("Draft");
+    expect(mockedGetAdminProducts).toHaveBeenLastCalledWith(1, 100);
+  });
+
+  it("retains selections and pagination when page two fails", async () => {
+    mockedGetAdminProducts.mockResolvedValueOnce({ products: [adminProduct("one", "One candle")], total: 101, page: 1, limit: 100 }).mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ products: [adminProduct("two", "Two candles")], total: 101, page: 2, limit: 100 });
+    renderWithIntl(<CampaignForm campaign={null} onSaved={vi.fn()} onCancel={vi.fn()} />);
+    fireEvent.click(await screen.findByLabelText(/One candle/));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Products could not be loaded");
+    expect(screen.getByText("1 selected")).toBeInTheDocument();
+    expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByLabelText(/Two candles/)).toBeInTheDocument();
+    expect(mockedGetAdminProducts).toHaveBeenLastCalledWith(2, 100);
+    expect(screen.getByText("1 selected")).toBeInTheDocument();
+  });
+
+  it("distinguishes a successful empty catalogue from unmatched search", async () => {
+    mockedGetAdminProducts.mockResolvedValue({ products: [adminProduct("one", "One candle")], total: 1, page: 1, limit: 100 });
+    renderWithIntl(<CampaignForm campaign={null} onSaved={vi.fn()} onCancel={vi.fn()} />);
+    await screen.findByLabelText(/One candle/);
+    fireEvent.change(screen.getByPlaceholderText("Search products…"), { target: { value: "missing" } });
+    expect(screen.getByText("No matching products on this page.")).toBeInTheDocument();
+    expect(screen.queryByText(/Create your first product/)).not.toBeInTheDocument();
+  });
+
+  it("ignores an earlier response after switching target modes", async () => {
+    let resolveFirst!: (value: Awaited<ReturnType<typeof getAdminProducts>>) => void;
+    mockedGetAdminProducts.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; })).mockResolvedValueOnce({ products: [adminProduct("new", "New candle")], total: 1, page: 1, limit: 100 });
+    renderWithIntl(<CampaignForm campaign={null} onSaved={vi.fn()} onCancel={vi.fn()} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Products by filter" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Choose products" }));
+    await screen.findByLabelText(/New candle/);
+    resolveFirst({ products: [adminProduct("old", "Old candle")], total: 1, page: 1, limit: 100 });
+    await waitFor(() => expect(screen.queryByLabelText(/Old candle/)).not.toBeInTheDocument());
+    expect(screen.getByLabelText(/New candle/)).toBeInTheDocument();
+  });
+});

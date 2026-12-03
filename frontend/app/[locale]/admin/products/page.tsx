@@ -834,7 +834,7 @@ export default function AdminProductsPage() {
                   <dd className="mt-1 text-admin-text">{product.category || "-"}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs font-semibold uppercase text-admin-muted">{t("price")}</dt>
+                  <dt className="text-xs font-semibold uppercase text-admin-muted">{t("priceEur")}</dt>
                   <dd className="mt-1 text-admin-text">{formatPrice(product.price_cents)}</dd>
                 </div>
                 <div>
@@ -926,7 +926,7 @@ export default function AdminProductsPage() {
               </th>
               <th className="px-4 py-3 font-medium text-charcoal">{t("name")}</th>
               <th className="px-4 py-3 font-medium text-charcoal">{t("category")}</th>
-              <th className="px-4 py-3 font-medium text-charcoal">{t("price")}</th>
+              <th className="px-4 py-3 font-medium text-charcoal">{t("priceEur")}</th>
               <th className="px-4 py-3 font-medium text-charcoal">{t("stock")}</th>
               <th className="px-4 py-3 font-medium text-charcoal">{t("inventoryColumn")}</th>
               <th className="px-4 py-3 font-medium text-charcoal">{t("media")}</th>

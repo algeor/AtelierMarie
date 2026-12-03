@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useFocusTrap } from "@/lib/useFocusTrap";
 import { useTranslations } from "next-intl";
 import { Link, usePathname } from "@/i18n/navigation";
 import { useAdmin } from "@/contexts/AdminContext";
@@ -230,6 +231,32 @@ export function AdminSidebar({ open, onOpenChange }: AdminSidebarProps = {}) {
   const sidebarOpen = open ?? internalOpen;
   const setSidebarOpen = onOpenChange ?? setInternalOpen;
 
+  const [isMobile, setIsMobile] = useState(false);
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const focusRequestRef = useRef<"open" | "close" | null>(null);
+  const sidebarId = useId();
+  const previousOpen = useRef(sidebarOpen);
+  const closeSidebar = () => { focusRequestRef.current = "close"; setSidebarOpen(false); };
+  const sidebarRef = useFocusTrap<HTMLElement>({ active: isMobile && sidebarOpen, onClose: closeSidebar });
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia("(min-width: 1024px)");
+    const sync = () => setIsMobile(!media.matches);
+    sync(); media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+
+  useEffect(() => {
+    const sidebar = sidebarRef.current;
+    if (sidebarOpen) sidebar?.removeAttribute("inert");
+    else sidebar?.setAttribute("inert", "");
+    if (!sidebarOpen && (previousOpen.current && sidebar?.contains(document.activeElement) || focusRequestRef.current === "close")) openerRef.current?.focus();
+    if (sidebarOpen && focusRequestRef.current === "open" && !isMobile) sidebar?.querySelector<HTMLButtonElement>("button")?.focus();
+    focusRequestRef.current = null;
+    previousOpen.current = sidebarOpen;
+  }, [sidebarOpen, isMobile, sidebarRef]);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -303,8 +330,8 @@ export function AdminSidebar({ open, onOpenChange }: AdminSidebarProps = {}) {
   }, []);
 
   function closeOnMobile() {
-    if (typeof window === "undefined" || window.innerWidth < 1024) {
-      setSidebarOpen(false);
+    if (isMobile) {
+      closeSidebar();
     }
   }
 
@@ -349,7 +376,7 @@ export function AdminSidebar({ open, onOpenChange }: AdminSidebarProps = {}) {
     const itemChildren = getItemChildren(item);
     const itemExpanded = Boolean(expandedItems[item.href] || itemActive);
     const linkClassName = cn(
-      "flex min-h-10 w-full min-w-0 items-center gap-2 rounded-brand px-3 py-2.5 text-left text-sm font-medium transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus focus-visible:ring-offset-2 focus-visible:ring-offset-admin-surface motion-reduce:transition-none",
+      "flex min-h-11 lg:min-h-10 w-full min-w-0 items-center gap-2 rounded-brand px-3 py-2.5 text-left text-sm font-medium transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus focus-visible:ring-offset-2 focus-visible:ring-offset-admin-surface motion-reduce:transition-none",
       itemActive ? "bg-admin-accent/15 text-admin-text" : "text-admin-muted hover:bg-admin-surface-muted/50 hover:text-admin-text"
     );
 
@@ -383,7 +410,7 @@ export function AdminSidebar({ open, onOpenChange }: AdminSidebarProps = {}) {
           <button
             type="button"
             onClick={() => toggleItem(item.href)}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-brand text-admin-muted transition-colors hover:bg-admin-surface hover:text-admin-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus focus-visible:ring-offset-2 focus-visible:ring-offset-admin-surface motion-reduce:transition-none"
+            className="inline-flex h-11 w-11 lg:h-8 lg:w-8 shrink-0 items-center justify-center rounded-brand text-admin-muted transition-colors hover:bg-admin-surface hover:text-admin-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus focus-visible:ring-offset-2 focus-visible:ring-offset-admin-surface motion-reduce:transition-none"
             aria-label={t(itemExpanded ? "collapseNavGroup" : "expandNavGroup", { group: itemLabel })}
             aria-expanded={itemExpanded}
           >
@@ -401,7 +428,7 @@ export function AdminSidebar({ open, onOpenChange }: AdminSidebarProps = {}) {
                   href={child.href}
                   onClick={closeOnMobile}
                   className={cn(
-                    "flex min-h-9 min-w-0 items-center rounded-brand px-3 py-2 text-sm font-medium transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus focus-visible:ring-offset-2 focus-visible:ring-offset-admin-surface motion-reduce:transition-none",
+                    "flex min-h-11 lg:min-h-9 min-w-0 items-center rounded-brand px-3 py-2 text-sm font-medium transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus focus-visible:ring-offset-2 focus-visible:ring-offset-admin-surface motion-reduce:transition-none",
                     childActive ? "bg-admin-accent/15 text-admin-text" : "text-admin-muted hover:bg-admin-surface-muted/50 hover:text-admin-text"
                   )}
                   aria-current={childActive ? "page" : undefined}
@@ -420,7 +447,10 @@ export function AdminSidebar({ open, onOpenChange }: AdminSidebarProps = {}) {
     <>
       <button
         type="button"
-        onClick={() => setSidebarOpen(true)}
+        ref={openerRef}
+        aria-expanded={sidebarOpen}
+        aria-controls={sidebarId}
+        onClick={() => { focusRequestRef.current = "open"; setSidebarOpen(true); }}
         className={cn(
           "fixed left-4 top-4 z-50 inline-flex h-11 w-11 items-center justify-center rounded-brand border border-admin-border/60 bg-admin-surface text-admin-muted shadow-sm transition-colors hover:bg-admin-surface-muted/50 hover:text-admin-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus focus-visible:ring-offset-2 focus-visible:ring-offset-admin-page motion-reduce:transition-none",
           sidebarOpen && "hidden"
@@ -435,12 +465,18 @@ export function AdminSidebar({ open, onOpenChange }: AdminSidebarProps = {}) {
       {sidebarOpen && (
         <div
           className="fixed inset-0 z-40 bg-admin-text/35 lg:hidden"
-          onClick={() => setSidebarOpen(false)}
+          onClick={closeSidebar}
           aria-hidden="true"
         />
       )}
 
       <aside
+        id={sidebarId}
+        ref={sidebarRef}
+        aria-hidden={!sidebarOpen}
+        role={isMobile && sidebarOpen ? "dialog" : undefined}
+        aria-modal={isMobile && sidebarOpen ? true : undefined}
+        aria-label={t("menuLabel")}
         className={cn(
           "fixed inset-y-0 left-0 z-50 flex w-[min(18.5rem,calc(100vw-0.75rem))] max-w-full flex-col border-r border-admin-border/60 bg-admin-surface shadow-xl transition-transform duration-200 motion-reduce:transition-none lg:w-72 lg:shadow-none",
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
@@ -450,8 +486,8 @@ export function AdminSidebar({ open, onOpenChange }: AdminSidebarProps = {}) {
           <div className="mb-3 flex items-center justify-end">
             <button
               type="button"
-              onClick={() => setSidebarOpen(false)}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-brand text-admin-muted transition-colors hover:bg-admin-surface-muted/50 hover:text-admin-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus focus-visible:ring-offset-2 focus-visible:ring-offset-admin-surface motion-reduce:transition-none"
+              onClick={closeSidebar}
+              className="inline-flex h-11 w-11 lg:h-10 lg:w-10 items-center justify-center rounded-brand text-admin-muted transition-colors hover:bg-admin-surface-muted/50 hover:text-admin-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus focus-visible:ring-offset-2 focus-visible:ring-offset-admin-surface motion-reduce:transition-none"
               aria-label={t("closeNavMenu")}
             >
               <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="h-5 w-5">
@@ -473,7 +509,7 @@ export function AdminSidebar({ open, onOpenChange }: AdminSidebarProps = {}) {
                   type="button"
                   onClick={() => toggleGroup(group.key)}
                   className={cn(
-                    "flex w-full min-w-0 items-center gap-3 rounded-brand px-3 py-2 text-xs font-semibold uppercase tracking-wide transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus focus-visible:ring-offset-2 focus-visible:ring-offset-admin-surface motion-reduce:transition-none",
+                    "flex min-h-11 lg:min-h-0 w-full min-w-0 items-center gap-3 rounded-brand px-3 py-2 text-xs font-semibold uppercase tracking-wide transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus focus-visible:ring-offset-2 focus-visible:ring-offset-admin-surface motion-reduce:transition-none",
                     groupActive ? "bg-admin-accent/20 text-admin-text" : "text-admin-muted hover:bg-admin-surface-muted/50 hover:text-admin-text"
                   )}
                   aria-expanded={groupExpanded}

@@ -361,7 +361,7 @@ describe("Checkout Page", () => {
     expect(screen.queryByText("Please select an available payment method.")).not.toBeInTheDocument();
   });
 
-  it("focuses and scrolls to delivery errors, then removes them as fields are corrected", async () => {
+  it("focuses the summary and links to reachable delivery errors, updating them on correction", async () => {
     mockDeliveryMode.real = true;
     const scrollIntoView = vi.fn();
     const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
@@ -372,16 +372,20 @@ describe("Checkout Page", () => {
       await user.type(screen.getByLabelText(/email/i), "test@example.com");
       await user.type(screen.getByLabelText(/name/i), "Test Buyer");
       await user.click(screen.getByRole("button", { name: "Place Order" }));
-      expect(screen.getByRole("radio", { name: "Pick up from office" })).toHaveFocus();
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "smooth" });
+      expect(screen.getByRole("heading", { name: "Please correct the following errors" }).parentElement).toHaveFocus();
+      await user.click(screen.getByRole("link", { name: "Delivery method: Please select a delivery method" }));
+      expect(document.getElementById("delivery-method-group")).toHaveFocus();
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "instant" });
       await user.click(screen.getByRole("radio", { name: "Door delivery" }));
       expect(screen.queryByText("Please select a delivery method")).not.toBeInTheDocument();
-      expect(screen.queryByText("Please select a courier")).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Courier: Please select a courier" })).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Place Order" }));
-      expect(screen.getByRole("radio", { name: "Speedy" })).toHaveFocus();
+      await user.click(screen.getByRole("link", { name: "Courier: Please select a courier" }));
+      expect(document.getElementById("delivery-courier-group")).toHaveFocus();
       await user.click(screen.getByRole("radio", { name: "Speedy" }));
       await user.click(screen.getByRole("button", { name: "Place Order" }));
       const city = screen.getByRole("combobox", { name: "City *" });
+      await user.click(screen.getByRole("link", { name: "City: City is required" }));
       expect(city).toHaveFocus();
       expect(city).toHaveAccessibleDescription("City is required");
       await user.type(city, "Соф");

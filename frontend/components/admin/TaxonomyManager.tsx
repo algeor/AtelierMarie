@@ -181,7 +181,7 @@ export function TaxonomyManager({ kind }: TaxonomyManagerProps) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="taxonomy-manager min-w-0 max-w-full space-y-6">
       {error && (
         <div role="alert" className="rounded-brand border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {error}
@@ -228,6 +228,7 @@ export function TaxonomyManager({ kind }: TaxonomyManagerProps) {
       {terms.length === 0 ? (
         <p className="text-sm text-soft-brown">{t("taxonomy.empty")}</p>
       ) : (
+        <div role="region" aria-label={t("taxonomy.tableLabel")} tabIndex={0} className="w-full min-w-0 max-w-full overflow-x-auto rounded-brand [contain:layout_paint_inline-size] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown">
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="border-b border-champagne-beige text-left text-soft-brown">
@@ -364,6 +365,7 @@ export function TaxonomyManager({ kind }: TaxonomyManagerProps) {
             })}
           </tbody>
         </table>
+        </div>
       )}
     </div>
   );

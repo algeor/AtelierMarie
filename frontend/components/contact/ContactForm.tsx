@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { submitContact } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
 import { useLocalizedError } from "@/lib/useLocalizedError";
+import { FormErrorSummary } from "@/components/ui/FormErrorSummary";
 import { Button } from "@/components/ui/Button";
 import { policyPath } from "@/lib/legal";
 import type { Locale } from "@/i18n/routing";
@@ -33,20 +34,7 @@ export function ContactForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [validationActive, setValidationActive] = useState(false);
-  const [focusRequest, setFocusRequest] = useState<{ field: FieldName } | null>(
-    null,
-  );
-  const fieldRefs = useRef<
-    Record<FieldName, HTMLInputElement | HTMLTextAreaElement | null>
-  >({ name: null, email: null, message: null });
-
-  useEffect(() => {
-    if (!focusRequest) return;
-    const field = fieldRefs.current[focusRequest.field];
-    // The error and its description must be rendered before focus announces it.
-    field?.focus({ preventScroll: true });
-    field?.parentElement?.scrollIntoView({ block: "center", behavior: "instant" });
-  }, [focusRequest]);
+  const [focusRequest, setFocusRequest] = useState(0);
 
   const validateField = useCallback(
     (field: FieldName, value: string): string | undefined => {
@@ -98,7 +86,7 @@ export function ContactForm() {
       const firstInvalidField = FIELD_ORDER.find((field) => nextErrors[field]);
       if (firstInvalidField) {
         setValidationActive(true);
-        setFocusRequest({ field: firstInvalidField });
+        setFocusRequest((request) => request + 1);
         return;
       }
 
@@ -117,7 +105,7 @@ export function ContactForm() {
         setWebsite("");
         setErrors({});
         setValidationActive(false);
-        setFocusRequest(null);
+        setFocusRequest(0);
         setIsSuccess(true);
       } catch (error) {
         if (error instanceof ApiError) {
@@ -164,6 +152,8 @@ export function ContactForm() {
         />
       </div>
 
+      <FormErrorSummary focusRequest={focusRequest} items={FIELD_ORDER.flatMap((field) => errors[field] ? [{ id: field, label: t(field), message: errors[field]!, targetId: "contact-" + field }] : [])} />
+
       <div className="mb-5">
         <label
           htmlFor="contact-name"
@@ -173,9 +163,6 @@ export function ContactForm() {
         </label>
         <input
           id="contact-name"
-          ref={(field) => {
-            fieldRefs.current.name = field;
-          }}
           type="text"
           value={name}
           maxLength={MAX_NAME_LENGTH}
@@ -207,9 +194,6 @@ export function ContactForm() {
         </label>
         <input
           id="contact-email"
-          ref={(field) => {
-            fieldRefs.current.email = field;
-          }}
           type="email"
           value={email}
           maxLength={MAX_EMAIL_LENGTH}
@@ -241,9 +225,6 @@ export function ContactForm() {
         </label>
         <textarea
           id="contact-message"
-          ref={(field) => {
-            fieldRefs.current.message = field;
-          }}
           rows={6}
           value={message}
           maxLength={MAX_MESSAGE_LENGTH}

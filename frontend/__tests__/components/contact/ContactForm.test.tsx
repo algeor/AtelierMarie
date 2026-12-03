@@ -68,48 +68,36 @@ describe("ContactForm", () => {
     expect(submitContactMock).not.toHaveBeenCalled();
   });
 
-  it("focuses the first invalid field after its error is available and reveals its group", async () => {
+  it("focuses the summary after errors render, and its links reveal fields", async () => {
     const user = userEvent.setup();
     renderWithIntl(<ContactForm />);
     const name = screen.getByLabelText(/name/i);
-    let errorAtFocus: string | null | undefined;
-    name.addEventListener("focus", () => {
-      const descriptionId = name.getAttribute("aria-describedby");
-      errorAtFocus = descriptionId
-        ? document.getElementById(descriptionId)?.textContent
-        : null;
-    });
-
     await user.click(screen.getByRole("button", { name: /send message/i }));
-
+    const summary = screen.getByRole("heading", { name: "Please correct the following errors" }).parentElement!;
+    expect(summary).toHaveFocus();
+    expect(name).toHaveAccessibleDescription("Name is required");
+    await user.click(screen.getByRole("link", { name: "Name: Name is required" }));
     expect(name).toHaveFocus();
-    expect(name).toHaveAttribute("aria-invalid", "true");
-    expect(errorAtFocus).toBe("Name is required");
-    expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: "center", behavior: "instant" });
-    expect(scrollIntoViewMock.mock.contexts[0]).toBe(name.parentElement);
-
+    expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: "start", behavior: "instant" });
     await user.click(screen.getByRole("button", { name: /send message/i }));
-    expect(name).toHaveFocus();
-    expect(scrollIntoViewMock).toHaveBeenCalledTimes(2);
+    expect(summary).toHaveFocus();
   });
 
-  it("focuses Email and then Message as preceding fields are corrected", async () => {
+  it("links to Email and Message as preceding fields are corrected", async () => {
     const user = userEvent.setup();
     renderWithIntl(<ContactForm />);
     const name = screen.getByLabelText(/name/i);
     const email = screen.getByLabelText(/email/i);
     const message = screen.getByLabelText(/message/i);
     const submit = screen.getByRole("button", { name: /send message/i });
-
     await user.type(name, "Mira");
     await user.click(submit);
+    await user.click(screen.getByRole("link", { name: "Email: Email is required" }));
     expect(email).toHaveFocus();
-    expect(email).toHaveAccessibleDescription("Email is required");
-
     await user.type(email, "mira@example.com");
     await user.click(submit);
+    await user.click(screen.getByRole("link", { name: "Message: Message is required" }));
     expect(message).toHaveFocus();
-    expect(message).toHaveAccessibleDescription("Message is required");
     expect(submitContactMock).not.toHaveBeenCalled();
   });
 
@@ -167,6 +155,8 @@ describe("ContactForm", () => {
     const email = screen.getByLabelText(/Имейл/);
 
     await user.click(screen.getByRole("button", { name: "Изпрати съобщение" }));
+    expect(screen.getByRole("heading", { name: "Моля, поправете следните грешки" }).parentElement).toHaveFocus();
+    await user.click(screen.getByRole("link", { name: "Име: Името е задължително" }));
     expect(name).toHaveFocus();
     expect(name).toHaveAccessibleDescription("Името е задължително");
     await user.type(email, "invalid");

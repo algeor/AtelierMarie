@@ -20,6 +20,7 @@ import { formatPrice } from "@/lib/utils";
 import { deliveryShippingCents } from "@/lib/shipping";
 import { resolveMediaUrl } from "@/lib/media";
 import { FREE_SHIPPING_THRESHOLD_CENTS } from "@/lib/constants";
+import { FormErrorSummary, type FormErrorSummaryItem } from "@/components/ui/FormErrorSummary";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import {
@@ -75,7 +76,8 @@ export default function CheckoutPage() {
   const emailRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
-  const focusDeliveryError = useRef(false);
+  const [validationActive, setValidationActive] = useState(false);
+  const [focusRequest, setFocusRequest] = useState(0);
   const hasRedirected = useRef(false);
   const trackedCheckoutStart = useRef(false);
   const paymentMethodTouched = useRef(false);
@@ -163,17 +165,18 @@ export default function CheckoutPage() {
     }
   }, [isLoading, items, total_cents]);
 
+  function reachableDeliveryErrors(value: Partial<DeliveryInfo>): DeliveryValidationErrors {
+    const next = validateDelivery(value, (key) => tRoot(key)).errors;
+    if (!value.method) return next.method ? { method: next.method } : {};
+    const courier = value.method === "office" ? value.office?.courier : value.door?.courier;
+    if (value.method !== "internal" && !courier) return next.courier ? { courier: next.courier } : {};
+    if (value.method === "office" && !value.office?.office_id) return next.office ? { office: next.office } : {};
+    return next;
+  }
+
   const handleDeliveryChange = useCallback((next: Partial<DeliveryInfo>) => {
     setDelivery(next);
-    setDeliveryErrors((displayed) => {
-      if (Object.keys(displayed).length === 0) return displayed;
-      const current = validateDelivery(next, (key) => tRoot(key)).errors;
-      return Object.fromEntries(
-        Object.keys(displayed)
-          .filter((key) => current[key as keyof DeliveryValidationErrors])
-          .map((key) => [key, current[key as keyof DeliveryValidationErrors]]),
-      );
-    });
+    if (validationActive) setDeliveryErrors(reachableDeliveryErrors(next));
     if (next.method === "internal") {
       const signature = "internal";
       if (signature === lastDeliverySignatureRef.current) return;
@@ -193,17 +196,7 @@ export default function CheckoutPage() {
       delivery_method: next.method,
       delivery_courier: courier,
     });
-  }, [tRoot]);
-
-  useEffect(() => {
-    if (!focusDeliveryError.current) return;
-    focusDeliveryError.current = false;
-    const control = formRef.current?.querySelector<HTMLElement>(
-      '[data-delivery-error-control][aria-invalid="true"]',
-    );
-    control?.focus({ preventScroll: true });
-    control?.scrollIntoView?.({ block: "center", behavior: "smooth" });
-  }, [deliveryErrors]);
+  }, [tRoot, validationActive]);
 
   const validateEmail = useCallback(
     (value: string): string | null => {
@@ -265,39 +258,24 @@ export default function CheckoutPage() {
         setSubmitError(t("unavailableItems"));
         return;
       }
-      if (emailError || nameError) {
-        setErrors({
-          ...(emailError ? { email: emailError } : {}),
-          ...(nameError ? { name: nameError } : {}),
-        });
-        if (emailError) {
-          emailRef.current?.focus();
-        } else {
-          nameRef.current?.focus();
-        }
+      const { valid, normalized } = validateDelivery(delivery, (key) => tRoot(key));
+      const dErrors = reachableDeliveryErrors(delivery);
+      const availablePaymentMethods = paymentSettings?.available_payment_methods ?? [];
+      const paymentError = !paymentMethod || !availablePaymentMethods.includes(paymentMethod) || (paymentMethod === "cod" && codIneligible)
+        ? t("paymentMethod.required") : null;
+      const nextErrors = {
+        ...(emailError ? { email: emailError } : {}),
+        ...(nameError ? { name: nameError } : {}),
+        ...(paymentError ? { payment: paymentError } : {}),
+      };
+      setErrors(nextErrors);
+      setDeliveryErrors(dErrors);
+      if (Object.keys(nextErrors).length || !valid || !normalized) {
+        setValidationActive(true);
+        setFocusRequest((request) => request + 1);
         return;
       }
-
-      const {
-        valid,
-        errors: dErrors,
-        normalized,
-      } = validateDelivery(delivery, (k) => tRoot(k));
-      if (!valid || !normalized) {
-        focusDeliveryError.current = true;
-        setDeliveryErrors(dErrors);
-        return;
-      }
-
-      setErrors({});
-      setDeliveryErrors({});
-
-      const availablePaymentMethods =
-        paymentSettings?.available_payment_methods ?? [];
-      if (!paymentMethod || !availablePaymentMethods.includes(paymentMethod)) {
-        setSubmitError(t("paymentMethod.required"));
-        return;
-      }
+      if (!paymentMethod) return;
 
       const shippingCents = deliveryShippingCents(normalized, total_cents);
       if (shippingCents === null) {
@@ -366,6 +344,7 @@ export default function CheckoutPage() {
       notes,
       delivery,
       paymentMethod,
+      codIneligible,
       paymentSettings,
       validateEmail,
       validateName,
@@ -407,8 +386,24 @@ export default function CheckoutPage() {
   const handlePaymentMethodChange = (method: PaymentMethod) => {
     paymentMethodTouched.current = true;
     setPaymentMethod(method);
+    setErrors((previous) => ({ ...previous, payment: "" }));
     setSubmitError(null);
   };
+
+  const deliverySummaryFields = [
+    ["method", "method.label", "delivery-method-group"],
+    ["courier", "courier.label", "delivery-courier-group"],
+    ["office", "office.selected", "delivery-office-group"],
+    ["city", "door.cityLabel", delivery.method === "internal" ? "delivery-internal-city" : "delivery-door-city"],
+    ["postalCode", "door.postalCodeLabel", delivery.method === "internal" ? "delivery-internal-postal-code" : "delivery-door-postal-code"],
+    ["street", "door.streetLabel", delivery.method === "internal" ? "delivery-internal-street" : "delivery-door-street"],
+    ["phone", "phoneLabel", "delivery-phone"],
+  ] as const;
+  const summaryItems: FormErrorSummaryItem[] = [
+    ...["email", "name"].flatMap((field) => errors[field] ? [{ id: field, label: t(field), message: errors[field], targetId: "checkout-" + field }] : []),
+    ...deliverySummaryFields.flatMap(([field, label, targetId]) => deliveryErrors[field] ? [{ id: field, label: t("delivery." + label), message: deliveryErrors[field]!, targetId }] : []),
+    ...(errors.payment ? [{ id: "payment", label: t("paymentMethod.label"), message: errors.payment, targetId: showPaymentUnavailable ? "checkout-payment-section" : "checkout-payment-group" }] : []),
+  ];
 
   if (isLoading) {
     return (
@@ -450,6 +445,7 @@ export default function CheckoutPage() {
             noValidate
             data-delivery-phase={shippingCents === null ? "method" : "ready"}
           >
+            <FormErrorSummary items={summaryItems} focusRequest={focusRequest} />
             <div aria-live="polite" className="mb-6">
               {submitError && (
                 <div className="rounded-brand border border-error/20 bg-error/10 px-4 py-3 text-sm text-error">
@@ -504,7 +500,11 @@ export default function CheckoutPage() {
                 id="checkout-email"
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setEmail(value);
+                  if (validationActive) setErrors((previous) => ({ ...previous, email: validateEmail(value) ?? "" }));
+                }}
                 onBlur={handleEmailBlur}
                 aria-required="true"
                 aria-invalid={errors.email ? "true" : undefined}
@@ -539,7 +539,11 @@ export default function CheckoutPage() {
                 id="checkout-name"
                 type="text"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setName(value);
+                  if (validationActive) setErrors((previous) => ({ ...previous, name: validateName(value) ?? "" }));
+                }}
                 onBlur={handleNameBlur}
                 aria-required="true"
                 aria-invalid={errors.name ? "true" : undefined}
@@ -605,7 +609,8 @@ export default function CheckoutPage() {
               />
             </div>
 
-            <div className="mb-6">
+            <div className="mb-6" id="checkout-payment-section" tabIndex={-1} aria-label={t("paymentMethod.label")} aria-describedby={errors.payment ? "checkout-payment-error" : undefined}>
+              {errors.payment && <p id="checkout-payment-error" className="mb-2 text-sm text-error">{errors.payment}</p>}
               <p className="mb-2 text-sm font-medium text-muted">
                 {t("paymentMethod.label")}
               </p>
@@ -622,6 +627,10 @@ export default function CheckoutPage() {
                 <div
                   className="flex flex-col gap-2"
                   role="radiogroup"
+                  id="checkout-payment-group"
+                  tabIndex={-1}
+                  aria-invalid={errors.payment ? "true" : undefined}
+                  aria-describedby={errors.payment ? "checkout-payment-error" : undefined}
                   aria-label={t("paymentMethod.label")}
                 >
                   {availablePaymentMethods.map((method) => {

@@ -302,6 +302,8 @@ function DeliveryMethodSelector({
       <div
         className="grid gap-3 sm:grid-cols-2"
         role="radiogroup"
+        id="delivery-method-group"
+        tabIndex={-1}
         aria-label={t("label")}
         aria-invalid={error ? "true" : undefined}
         aria-describedby={error ? "delivery-method-error" : undefined}
@@ -332,7 +334,7 @@ function DeliveryMethodSelector({
         ))}
       </div>
       {error && (
-        <p id="delivery-method-error" className="mt-1.5 text-sm text-error" role="alert">
+        <p id="delivery-method-error" className="mt-1.5 text-sm text-error">
           {error}
         </p>
       )}
@@ -365,6 +367,8 @@ function CourierPicker({
       <div
         className="grid gap-3 sm:grid-cols-2"
         role="radiogroup"
+        id="delivery-courier-group"
+        tabIndex={-1}
         aria-label={t("label")}
         aria-invalid={error ? "true" : undefined}
         aria-describedby={error ? "delivery-courier-error" : undefined}
@@ -397,7 +401,7 @@ function CourierPicker({
         ))}
       </div>
       {error && (
-        <p id="delivery-courier-error" className="mt-1.5 text-sm text-error" role="alert">
+        <p id="delivery-courier-error" className="mt-1.5 text-sm text-error">
           {error}
         </p>
       )}
@@ -610,7 +614,7 @@ function OfficePicker({
   // If an office is selected, show the confirmation card
   if (selectedOffice) {
     return (
-      <div className="editorial-note-panel mb-6 rounded-brand p-4">
+      <div id="delivery-office-group" tabIndex={-1} aria-label={t("selected")} aria-describedby={error ? "delivery-office-error" : undefined} className="editorial-note-panel mb-6 rounded-brand p-4">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-medium uppercase tracking-wide text-muted">
@@ -646,7 +650,7 @@ function OfficePicker({
           </button>
         </div>
         {error && (
-          <p id="delivery-office-error" className="mt-2 text-sm text-error" role="alert">
+          <p id="delivery-office-error" className="mt-2 text-sm text-error">
             {error}
           </p>
         )}
@@ -657,10 +661,12 @@ function OfficePicker({
   return (
     <div
       className="mb-6"
-      tabIndex={showLocator ? -1 : undefined}
+      id="delivery-office-group"
+      aria-label={t("selected")}
+      tabIndex={-1}
       data-delivery-error-control={showLocator ? true : undefined}
-      aria-invalid={showLocator && error ? "true" : undefined}
-      aria-describedby={showLocator && error ? "delivery-office-error" : undefined}
+      aria-invalid={error ? "true" : undefined}
+      aria-describedby={error ? "delivery-office-error" : undefined}
     >
       {showLocator ? (
         <EcontOfficeLocator
@@ -808,7 +814,7 @@ function OfficePicker({
       )}
 
       {error && (
-        <p id="delivery-office-error" className="mt-2 text-sm text-error" role="alert">
+        <p id="delivery-office-error" className="mt-2 text-sm text-error">
           {error}
         </p>
       )}
@@ -879,7 +885,7 @@ function DoorAddressForm({
           )}
         />
         {err && (
-          <p id={errorId} className="mt-1 text-sm text-error" role="alert">
+          <p id={errorId} className="mt-1 text-sm text-error">
             {err}
           </p>
         )}
@@ -968,7 +974,7 @@ function InternalAddressForm({
           )}
         />
         {err && (
-          <p id={errorId} className="mt-1 text-sm text-error" role="alert">
+          <p id={errorId} className="mt-1 text-sm text-error">
             {err}
           </p>
         )}
@@ -1149,7 +1155,7 @@ function DoorPlaceField({
           <p
             id="delivery-door-city-error"
             className="mt-1 text-sm text-error"
-            role="alert"
+
           >
             {error}
           </p>
@@ -1184,7 +1190,7 @@ function DoorPlaceField({
           <p
             id="delivery-door-postal-code-error"
             className="mt-1 text-sm text-error"
-            role="alert"
+
           >
             {postalCodeError}
           </p>
@@ -1224,7 +1230,7 @@ function PhoneField({ value, onChange, error }: PhoneFieldProps) {
         )}
       />
       {error && (
-        <p id="delivery-phone-error" className="mt-1 text-sm text-error" role="alert">
+        <p id="delivery-phone-error" className="mt-1 text-sm text-error">
           {error}
         </p>
       )}
