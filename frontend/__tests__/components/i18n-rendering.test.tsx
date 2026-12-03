@@ -38,6 +38,8 @@ vi.mock("@/contexts/AuthContext", () => ({
     error: null,
     login: vi.fn(),
     logout: vi.fn(),
+    isLoggingOut: false,
+    logoutError: null,
     loginComplete: vi.fn(),
   }),
 }));

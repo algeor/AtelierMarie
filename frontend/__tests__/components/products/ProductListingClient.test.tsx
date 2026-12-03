@@ -33,10 +33,18 @@ vi.mock("@/contexts/CartContext", () => ({
 
 vi.mock("@/contexts/SavedProductsContext", () => ({
   useOptionalSavedProducts: () => ({
+    isReady: true,
+    pendingProductIds: new Set(),
+    actionErrors: {},
+    retrySavedAction: vi.fn(),
     isSaved: () => false,
     toggleSaved: vi.fn(),
   }),
   useSavedProducts: () => ({
+    isReady: true,
+    pendingProductIds: new Set(),
+    actionErrors: {},
+    retrySavedAction: vi.fn(),
     isSaved: () => false,
     toggleSaved: vi.fn(),
   }),

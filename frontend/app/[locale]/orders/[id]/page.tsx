@@ -5,6 +5,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { getOrder } from "@/lib/api";
+import { ApiError } from "@/lib/api-client";
 import { OrderStatusBadge } from "@/components/orders/OrderStatusBadge";
 import { StatusTimeline } from "@/components/orders/StatusTimeline";
 import { CourierTrackingSummary } from "@/components/orders/CourierTrackingSummary";
@@ -31,7 +32,7 @@ const PAYMENT_STATUS_COLORS: Record<PaymentStatus, string> = {
   dispute_lost: "bg-error/10 text-error",
 };
 
-type PageState = "loading" | "success" | "not_found";
+type PageState = "loading" | "success" | "not_found" | "error";
 
 export default function OrderDetailPage() {
   const t = useTranslations("orders");
@@ -44,9 +45,12 @@ export default function OrderDetailPage() {
     searchParams.get("payment_return_token") ?? searchParams.get("token");
   const [order, setOrder] = useState<OrderResponse | null>(null);
   const [state, setState] = useState<PageState>("loading");
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    setState("loading");
+    setOrder(null);
 
     async function fetchOrder() {
       try {
@@ -55,9 +59,12 @@ export default function OrderDetailPage() {
           setOrder(data);
           setState("success");
         }
-      } catch {
+      } catch (error) {
         if (!cancelled) {
-          setState("not_found");
+          const isNotFound =
+            error instanceof ApiError &&
+            (error.code === "ORDER_NOT_FOUND" || error.code === "NOT_FOUND");
+          setState(isNotFound ? "not_found" : "error");
         }
       }
     }
@@ -66,7 +73,7 @@ export default function OrderDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [orderId, paymentReturnToken]);
+  }, [orderId, paymentReturnToken, retryCount]);
 
   if (state === "loading") {
     return (
@@ -95,15 +102,29 @@ export default function OrderDetailPage() {
     );
   }
 
-  if (state === "not_found") {
+  if (state === "not_found" || state === "error") {
     return (
       <main className="bg-page px-4 py-12 text-text">
         <div className="mx-auto max-w-3xl">
           <div className="editorial-soft-panel rounded-brand p-8 text-center">
             <h1 className="mb-4 font-heading text-2xl text-text">
-              {t("notFound")}
+              {t(state === "error" ? "loadErrorTitle" : "notFound")}
             </h1>
-            <p className="mb-6 text-muted">{t("notFoundDescription")}</p>
+            <p className="mb-6 text-muted" role={state === "error" ? "alert" : undefined}>
+              {t(state === "error" ? "loadErrorDescription" : "notFoundDescription")}
+            </p>
+            {state === "error" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setState("loading");
+                  setRetryCount((count) => count + 1);
+                }}
+                className="mb-4 mr-3 inline-flex items-center justify-center rounded-brand bg-primary px-6 py-3 font-medium text-primary-foreground transition-colors duration-fast hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-page"
+              >
+                {t("retryLoad")}
+              </button>
+            )}
             <Link
               href="/orders"
               className="inline-flex items-center justify-center rounded-brand bg-primary px-6 py-3 font-medium text-primary-foreground transition-colors duration-fast hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-page"

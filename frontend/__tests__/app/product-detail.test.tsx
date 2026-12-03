@@ -100,6 +100,10 @@ vi.mock("@/components/products/SaveProductButton", () => ({
   SaveProductButton: () => <button type="button">Save product</button>,
 }));
 
+vi.mock("@/components/products/SavedProductFeedback", () => ({
+  SavedProductFeedback: () => null,
+}));
+
 const mockedGetProduct = vi.mocked(getProduct);
 
 const PRODUCT: ProductResponse = {

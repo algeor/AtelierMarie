@@ -6,6 +6,7 @@ import { ScrollReveal } from "@/components/motion";
 import { ProductImage } from "./ProductImage";
 import { PriceDisplay } from "./PriceDisplay";
 import { SaveProductButton } from "./SaveProductButton";
+import { SavedProductFeedback } from "./SavedProductFeedback";
 import { AddToCartButton } from "@/components/cart/AddToCartButton";
 import type { ProductResponse } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -115,6 +116,7 @@ export function ProductCard({
             view !== "grid" && "px-2 sm:w-full",
           )}
         />
+        <SavedProductFeedback productId={product.id} />
       </div>
     </div>
     </ScrollReveal>

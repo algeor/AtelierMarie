@@ -1,6 +1,7 @@
 "use client";
 
-import Link from "next/link";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { Link } from "@/i18n/navigation";
 import { useTranslations } from "next-intl";
 import { useAuth } from "@/contexts/AuthContext";
 import { useSavedProducts } from "@/contexts/SavedProductsContext";
@@ -16,7 +17,78 @@ export default function AccountPage() {
     savedProducts,
     savedCount,
     isLoading: savedLoading,
+    isReady: savedReady,
+    loadError,
+    refreshSavedProducts,
   } = useSavedProducts();
+  const savedSectionRef = useRef<HTMLElement>(null);
+  const savedHeadingRef = useRef<HTMLHeadingElement>(null);
+  const previousIds = useRef<string[]>([]);
+  const focusedCard = useRef<{ id: string; element: HTMLElement } | null>(null);
+
+  async function retryCollection(button: HTMLButtonElement) {
+    if (savedLoading) return;
+    let ownsFocus = document.activeElement === button;
+    const trackFocus = (event: FocusEvent) => {
+      if (event.target !== button) ownsFocus = false;
+    };
+    const trackPointer = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || !button.contains(event.target)) ownsFocus = false;
+    };
+    document.addEventListener("focusin", trackFocus);
+    document.addEventListener("pointerdown", trackPointer);
+    try {
+      await refreshSavedProducts();
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      if (ownsFocus && !button.isConnected && document.activeElement === document.body) {
+        savedHeadingRef.current?.focus();
+      }
+    } finally {
+      document.removeEventListener("focusin", trackFocus);
+      document.removeEventListener("pointerdown", trackPointer);
+    }
+  }
+
+  useEffect(() => {
+    function trackFocus(event: FocusEvent) {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      const wrapper = target.closest<HTMLElement>("[data-saved-product-id]");
+      focusedCard.current = wrapper && savedSectionRef.current?.contains(wrapper)
+        ? { id: wrapper.dataset.savedProductId!, element: target }
+        : null;
+    }
+    function trackPointer(event: PointerEvent) {
+      const target = event.target;
+      if (target instanceof Element && !target.closest("[data-saved-product-id]")) focusedCard.current = null;
+    }
+    document.addEventListener("focusin", trackFocus);
+    document.addEventListener("pointerdown", trackPointer);
+    return () => {
+      document.removeEventListener("focusin", trackFocus);
+      document.removeEventListener("pointerdown", trackPointer);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const ids = savedProducts.map((product) => product.id);
+    const focused = focusedCard.current;
+    if (isAuthenticated && focused && !ids.includes(focused.id) && previousIds.current.includes(focused.id)) {
+      const active = document.activeElement;
+      if (active === focused.element || (active === document.body && !focused.element.isConnected)) {
+        const removedIndex = previousIds.current.indexOf(focused.id);
+        const nextId = previousIds.current.slice(removedIndex + 1).find((id) => ids.includes(id));
+        const previousId = previousIds.current.slice(0, removedIndex).reverse().find((id) => ids.includes(id));
+        const targetId = nextId ?? previousId;
+        const wrapper = targetId
+          ? Array.from(savedSectionRef.current?.querySelectorAll<HTMLElement>("[data-saved-product-id]") ?? []).find((node) => node.dataset.savedProductId === targetId)
+          : undefined;
+        (wrapper?.querySelector<HTMLAnchorElement>("a[href]") ?? savedHeadingRef.current)?.focus();
+      }
+      focusedCard.current = null;
+    }
+    previousIds.current = ids;
+  }, [isAuthenticated, savedProducts]);
 
   if (isLoading) {
     return (
@@ -88,17 +160,18 @@ export default function AccountPage() {
         </div>
 
         <section
+          ref={savedSectionRef}
           id="saved-products"
           className="mt-12 border-t editorial-divider pt-8"
         >
           <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <h2 className="font-heading text-2xl text-text">
+              <h2 ref={savedHeadingRef} tabIndex={-1} className="font-heading text-2xl text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
                 {t("savedProducts")}
               </h2>
-              <p className="mt-1 text-sm text-muted">
+              {(savedReady || savedProducts.length > 0) && <p className="mt-1 text-sm text-muted">
                 {t("savedProductsCount", { count: savedCount })}
-              </p>
+              </p>}
             </div>
             <Link
               href="/products"
@@ -108,7 +181,16 @@ export default function AccountPage() {
             </Link>
           </div>
 
-          {savedLoading ? (
+          {loadError && (
+            <div className="editorial-note-panel mb-5 rounded-brand p-5">
+              <p className="text-sm text-error">{loadError}</p>
+              <button type="button" aria-disabled={savedLoading} aria-busy={savedLoading} onClick={(event) => void retryCollection(event.currentTarget)} className="mt-2 min-h-11 rounded-brand text-sm font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus aria-disabled:cursor-wait aria-disabled:opacity-60">
+                {t("tryAgain")}
+              </button>
+            </div>
+          )}
+
+          {savedLoading && savedProducts.length === 0 ? (
             <ProductGrid className="lg:grid-cols-3">
               {[1, 2, 3].map((item) => (
                 <div key={item} className="space-y-3">
@@ -121,16 +203,18 @@ export default function AccountPage() {
           ) : savedProducts.length > 0 ? (
             <ProductGrid className="lg:grid-cols-3">
               {savedProducts.map((product) => (
-                <ProductCard key={product.id} product={product} />
+                <div key={product.id} data-saved-product-id={product.id}>
+                  <ProductCard product={product} />
+                </div>
               ))}
             </ProductGrid>
-          ) : (
+          ) : !loadError && savedReady ? (
             <div className="editorial-note-panel rounded-brand p-5">
               <p className="text-sm leading-6 text-muted">
                 {t("noSavedProducts")}
               </p>
             </div>
-          )}
+          ) : null}
         </section>
       </div>
     </main>

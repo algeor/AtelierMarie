@@ -257,6 +257,10 @@
     "cookiesLink": "Cookie Policy"
   },
   "auth": {
+    "logoutFailed": "Could not sign out. Please try again.",
+    "signingOut": "Signing out…",
+    "savedProductsLoadFailed": "Could not load your saved products. Please try again.",
+    "savedProductsRefreshFailed": "Could not refresh your saved products. Your last loaded collection is still shown.",
     "signIn": "Sign In",
     "signInWithGoogle": "Sign In with Google",
     "signOut": "Sign Out",
@@ -336,6 +340,11 @@
     "featuredCarouselNext": "Next featured product"
   },
   "products": {
+    "saveFailed": "Could not save this product. Please try again.",
+    "removeSavedFailed": "Could not remove this saved product. Please try again.",
+    "savedConfirmed": "Product saved.",
+    "removedSavedConfirmed": "Product removed from saved products.",
+    "retrySavedAction": "Try again",
     "backToResults": "Back to results",
     "browseCollection": "Browse collection",
     "suggestedForYou": "Suggested for you",
@@ -625,6 +634,9 @@
     "totalDue": "Total due now"
   },
   "orders": {
+    "loadErrorTitle": "Could not load order",
+    "loadErrorDescription": "There was a problem loading this order. Please try again.",
+    "retryLoad": "Try again",
     "title": "My Orders",
     "noOrders": "No orders yet",
     "noOrdersDescription": "Browse our collection and place your first order.",

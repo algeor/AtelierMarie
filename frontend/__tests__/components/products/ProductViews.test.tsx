@@ -19,7 +19,10 @@ vi.mock("@/i18n/navigation", () => ({
 }));
 vi.mock("@/contexts/CartContext", () => ({ useCart: () => ({ addToCart, openDrawer: vi.fn() }) }));
 vi.mock("@/contexts/SavedProductsContext", () => ({
-  useOptionalSavedProducts: () => ({ isSaved, toggleSaved }),
+  useOptionalSavedProducts: () => ({
+    isSaved, toggleSaved, isReady: true, pendingProductIds: new Set(),
+    actionErrors: {}, retrySavedAction: vi.fn(),
+  }),
 }));
 vi.mock("@/lib/analytics", () => ({ trackAnalytics }));
 

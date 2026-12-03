@@ -57,9 +57,9 @@ export function Header() {
     [pathname]
   );
 
-  function renderAuthControl() {
+  function renderAuthControl(onNavigate?: () => void) {
     if (authLoading) return <Skeleton className="w-8 h-8 rounded-full" />;
-    if (isAuthenticated) return <UserMenu />;
+    if (isAuthenticated) return <UserMenu onNavigate={onNavigate} />;
     return <LoginButton className={headerLinkClass} />;
   }
 
@@ -280,7 +280,7 @@ export function Header() {
                         </Link>
                       </div>
                     ) : null}
-                    <div className="mt-5">{renderAuthControl()}</div>
+                    <div className="mt-5">{renderAuthControl(closeMobileMenu)}</div>
                   </div>
                 </div>
               </>

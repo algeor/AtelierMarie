@@ -1,6 +1,8 @@
 import { screen, waitFor } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import React from "react";
+import { NextIntlClientProvider } from "next-intl";
+import bgMessages from "@/messages/bg.json";
 import type { UserResponse } from "@/lib/types";
 import { renderWithIntl } from "../../test-utils";
 
@@ -15,12 +17,13 @@ vi.mock("@/i18n/navigation", () => ({
 const mockReplace = vi.fn();
 const mockLoginComplete = vi.fn();
 const mockLogin = vi.fn();
+const mockRouter = { replace: mockReplace };
 
 let mockSearchParams = new URLSearchParams();
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => mockSearchParams,
-  useRouter: () => ({ replace: mockReplace }),
+  useRouter: () => mockRouter,
 }));
 
 vi.mock("@/contexts/AuthContext", () => ({
@@ -39,10 +42,6 @@ vi.mock("@/lib/api", () => ({
   getCurrentUser: vi.fn(),
 }));
 
-vi.mock("@/lib/validateRedirectPath", () => ({
-  validateRedirectPath: (path: string) => (path.startsWith("/") && !path.startsWith("//") ? path : "/"),
-}));
-
 import { getCurrentUser } from "@/lib/api";
 import { CallbackHandler } from "@/app/[locale]/auth/callback/CallbackHandler";
 
@@ -58,7 +57,7 @@ const mockUser: UserResponse = {
 
 describe("CallbackHandler", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     mockSearchParams = new URLSearchParams();
     sessionStorage.clear();
   });
@@ -152,8 +151,46 @@ describe("CallbackHandler", () => {
     renderWithIntl(<CallbackHandler />);
 
     await waitFor(() => {
-      expect(mockReplace).toHaveBeenCalledWith("/");
+      expect(mockReplace).toHaveBeenCalledWith("/en/account");
     });
+  });
+
+  it("preserves the Bulgarian query and anchor after successful retry", async () => {
+    const destination = "/bg/products?category=candles&sort=price_asc#collection";
+    mockSearchParams = new URLSearchParams({ success: "true", redirect_to: destination });
+    sessionStorage.setItem("auth_redirect_to", destination);
+    mockedGetCurrentUser.mockResolvedValueOnce(mockUser);
+    renderWithIntl(<CallbackHandler />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(destination));
+    expect(sessionStorage.getItem("auth_redirect_to")).toBeNull();
+  });
+
+  it("ignores a callback-shaped query destination and uses safe storage", async () => {
+    mockSearchParams = new URLSearchParams({
+      success: "true", redirect_to: "/en/auth/callback?error=oauth_cancelled",
+    });
+    sessionStorage.setItem("auth_redirect_to", "/bg/account#saved-products");
+    mockedGetCurrentUser.mockResolvedValueOnce(mockUser);
+    renderWithIntl(<CallbackHandler />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/bg/account#saved-products"));
+  });
+
+  it("falls back to the active Bulgarian account when all destinations are invalid", async () => {
+    mockSearchParams = new URLSearchParams({ success: "true", redirect_to: "//evil.example" });
+    sessionStorage.setItem("auth_redirect_to", "/bg/auth/callback?error=oauth_error");
+    mockedGetCurrentUser.mockResolvedValueOnce(mockUser);
+    const { render } = await import("@testing-library/react");
+    render(<NextIntlClientProvider locale="bg" messages={bgMessages}><CallbackHandler /></NextIntlClientProvider>);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/bg/account"));
+  });
+
+  it("keeps the stored destination after a genuine callback error", async () => {
+    mockSearchParams = new URLSearchParams("error=oauth_cancelled");
+    sessionStorage.setItem("auth_redirect_to", "/en/orders?page=2");
+    renderWithIntl(<CallbackHandler />);
+    await waitFor(() => expect(screen.getByText(/Sign in cancelled/)).toBeInTheDocument());
+    expect(sessionStorage.getItem("auth_redirect_to")).toBe("/en/orders?page=2");
+    expect(mockedGetCurrentUser).not.toHaveBeenCalled();
   });
 
   it("shows loading state initially", () => {

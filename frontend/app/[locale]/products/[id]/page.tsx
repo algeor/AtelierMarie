@@ -8,6 +8,7 @@ import { getProduct } from "@/lib/api";
 import { ProductGallery } from "@/components/products/ProductGallery";
 import { PriceDisplay } from "@/components/products/PriceDisplay";
 import { SaveProductButton } from "@/components/products/SaveProductButton";
+import { SavedProductFeedback } from "@/components/products/SavedProductFeedback";
 import { Badge } from "@/components/ui/Badge";
 import { PurchaseAssurance } from "@/components/commerce/PurchaseAssurance";
 import { AddToCartSection } from "@/components/products/AddToCartSection";
@@ -134,10 +135,12 @@ export default async function ProductDetailPage({ params, searchParams }: Produc
               </h1>
               <SaveProductButton
                 productId={product.id}
+                productName={product.name}
                 variant="inline"
                 className="shrink-0"
               />
             </div>
+            <SavedProductFeedback productId={product.id} />
             <p className="mt-3 text-2xl font-medium text-muted lg:mt-4">
               <PriceDisplay
                 product={product}
