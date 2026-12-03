@@ -334,6 +334,8 @@
     "featuredCarouselNext": "Следващ препоръчан продукт"
   },
   "products": {
+    "backToResults": "Назад към резултатите",
+    "browseCollection": "Разгледай колекцията",
     "suggestedForYou": "Предложения за вас",
     "title": "Нашата колекция",
     "notFound": "Продуктът не е намерен",

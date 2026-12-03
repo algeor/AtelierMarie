@@ -18,6 +18,7 @@ import {
 
 interface ProductCardProps {
   product: ProductResponse;
+  returnTo?: string;
   index?: number;
   listingContext?: string;
   activeFilters?: string;
@@ -29,6 +30,7 @@ interface ProductCardProps {
 
 export function ProductCard({
   product,
+  returnTo,
   index,
   listingContext,
   activeFilters,
@@ -59,7 +61,7 @@ export function ProductCard({
       view === "list" && "grid grid-cols-[96px_minmax(0,1fr)] grid-rows-[auto_1fr] gap-x-4 gap-y-3 border-b editorial-divider pb-6 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-x-6",
     )}>
       <Link
-        href={`/products/${product.id}`}
+        href={`/products/${product.id}${returnTo ? `?${new URLSearchParams({ returnTo })}` : ""}`}
         onClick={() => trackProductClick(product, discoveryContext, "card")}
         className={cn(
           "block min-w-0 rounded-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown focus-visible:ring-offset-2 focus-visible:ring-offset-warm-ivory",

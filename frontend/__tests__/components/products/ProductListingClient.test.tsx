@@ -114,6 +114,7 @@ function renderListing(options: {
   limit?: number;
   filters?: ProductListQuery;
   locale?: "en" | "bg";
+  returnTo?: string;
 } = {}) {
   const listingProducts = options.products ?? products;
   mockPathname.mockReturnValue(`/${options.locale ?? "en"}/products`);
@@ -125,6 +126,7 @@ function renderListing(options: {
       page={options.page ?? 1}
       limit={options.limit ?? 24}
       filters={options.filters ?? {}}
+      returnTo={options.returnTo ?? "/products"}
     />
   );
   return options.locale === "bg"
@@ -141,6 +143,19 @@ describe("ProductListingClient discovery controls", () => {
     mockReplace.mockClear();
     mockPathname.mockReturnValue("/en/products");
     window.history.replaceState(null, "", "/en/products");
+  });
+
+  it("retains the displayed results address while search edits are pending", async () => {
+    const returnTo = "/products?type=candles&q=candle&sort=newest&page=2&limit=12";
+    renderListing({
+      page: 2, limit: 12, filters: { product_type: "candles", q: "candle", sort: "newest" }, returnTo,
+    });
+    const link = screen.getByRole("link", { name: /Small Candle/ });
+    const href = link.getAttribute("href");
+    expect(new URL(href!, "https://ateliermarie.com").searchParams.get("returnTo")).toBe(returnTo);
+    await userEvent.setup().type(screen.getByRole("searchbox"), " gift");
+    expect(link).toHaveAttribute("href", href);
+    expect(screen.getByRole("searchbox")).toHaveValue("candle gift");
   });
 
   it("opens named advanced filters with product types and nested categories", async () => {
@@ -463,6 +478,7 @@ describe("ProductListingClient discovery controls", () => {
           page={1}
           limit={24}
           filters={{}}
+          returnTo="/products"
         />
       </NextIntlClientProvider>,
     );

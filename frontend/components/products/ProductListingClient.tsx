@@ -31,6 +31,7 @@ interface ProductListingClientProps {
   page: number;
   limit: number;
   filters: ProductListQuery;
+  returnTo: string;
 }
 
 interface ProductTypeSection {
@@ -61,6 +62,7 @@ export function ProductListingClient({
   page,
   limit,
   filters,
+  returnTo,
 }: ProductListingClientProps) {
   const t = useTranslations("products");
   const tCommon = useTranslations("common");
@@ -824,6 +826,7 @@ export function ProductListingClient({
                 <ProductCard
                   key={product.id}
                   product={product}
+                  returnTo={returnTo}
                   view={view}
                   index={(page - 1) * limit + index}
                   listingContext="products"

@@ -334,6 +334,8 @@
     "featuredCarouselNext": "Next featured product"
   },
   "products": {
+    "backToResults": "Back to results",
+    "browseCollection": "Browse collection",
     "suggestedForYou": "Suggested for you",
     "title": "Our Collection",
     "notFound": "Product Not Found",

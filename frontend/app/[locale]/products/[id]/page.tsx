@@ -24,6 +24,23 @@ import {
 
 interface ProductPageProps {
   params: Promise<{ id: string; locale: Locale }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}
+
+function collectionReturnHref(value: string | string[] | undefined): string | undefined {
+  if (
+    typeof value !== "string" ||
+    !/^\/products(?:\?|$)/.test(value) ||
+    /[\\#\u0000-\u0020\u007f]/.test(value)
+  ) {
+    return undefined;
+  }
+  try {
+    decodeURI(value);
+    return value;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function generateMetadata({
@@ -53,10 +70,11 @@ export async function generateMetadata({
   }
 }
 
-export default async function ProductDetailPage({ params }: ProductPageProps) {
+export default async function ProductDetailPage({ params, searchParams }: ProductPageProps) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const { id, locale } = await params;
   const t = await getTranslations({ locale, namespace: "products" });
+  const returnTo = collectionReturnHref((await searchParams)?.returnTo);
   let product;
   try {
     product = await getProduct(id, locale);
@@ -96,6 +114,16 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
         category={product.category}
         valueCents={product.effective_price_cents}
       />
+      <div className="mx-auto mb-4 max-w-7xl lg:mb-8">
+        <Link
+          href={returnTo ?? "/products"}
+          locale={locale}
+          className="inline-flex min-h-11 items-center gap-2 rounded-pill py-2 text-sm text-muted transition-colors duration-fast hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2"
+        >
+          <span aria-hidden="true">←</span>
+          {t(returnTo ? "backToResults" : "browseCollection")}
+        </Link>
+      </div>
       <div className="mx-auto grid max-w-7xl grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,0.85fr)] lg:gap-x-14">
         {/* Keep one purchase section; desktop places its controls after the description. */}
         <div className="flex flex-col gap-4 lg:contents">

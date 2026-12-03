@@ -38,7 +38,8 @@ function listing(locale: "en" | "bg" = "en", products = [product]) {
   return render(
     <NextIntlClientProvider locale={locale} messages={locale === "bg" ? bg : en}>
       <ProductListingClient products={products} taxonomy={taxonomy} total={products.length + 24}
-        page={2} limit={24} filters={{ product_type: "candles", sort: "price_asc" }} />
+        page={2} limit={24} filters={{ product_type: "candles", sort: "price_asc" }}
+        returnTo="/products?type=candles&sort=price_asc&page=2" />
     </NextIntlClientProvider>,
   );
 }
