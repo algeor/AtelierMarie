@@ -11,6 +11,10 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
+}));
+
 vi.mock("@/i18n/navigation", () => ({
   Link: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) => (
     <a href={href} className={className}>{children}</a>
@@ -69,6 +73,10 @@ vi.mock("@/components/products/AddToCartSection", () => ({
 
 vi.mock("@/components/products/ProductSocialSection", () => ({
   ProductSocialSection: () => <div data-testid="product-social" />,
+}));
+
+vi.mock("@/components/products/ProductRecommendations", () => ({
+  ProductRecommendations: () => null,
 }));
 
 vi.mock("@/components/products/SaveProductButton", () => ({

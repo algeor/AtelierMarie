@@ -334,6 +334,7 @@
     "featuredCarouselNext": "Следващ препоръчан продукт"
   },
   "products": {
+    "suggestedForYou": "Предложения за вас",
     "title": "Нашата колекция",
     "notFound": "Продуктът не е намерен",
     "noProducts": "Няма продукти в тази категория.",

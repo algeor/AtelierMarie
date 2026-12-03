@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { getTranslations } from "next-intl/server";
@@ -10,6 +11,7 @@ import { SaveProductButton } from "@/components/products/SaveProductButton";
 import { Badge } from "@/components/ui/Badge";
 import { AddToCartSection } from "@/components/products/AddToCartSection";
 import { ProductSocialSection } from "@/components/products/ProductSocialSection";
+import { ProductRecommendations } from "@/components/products/ProductRecommendations";
 import { ProductViewTracker } from "@/components/products/ProductViewTracker";
 import type { Locale } from "@/i18n/routing";
 import { hasLegalIdentityValue, loadLegalIdentity } from "@/lib/legal";
@@ -244,6 +246,10 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
           </div>
         </div>
       </div>
+
+      <Suspense fallback={null}>
+        <ProductRecommendations productId={product.id} locale={locale} />
+      </Suspense>
 
       {/* Social proof — reactions & comments */}
       <div className="mx-auto mt-14 max-w-7xl border-t editorial-divider pt-8">

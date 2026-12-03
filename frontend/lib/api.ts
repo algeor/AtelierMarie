@@ -274,6 +274,19 @@ export async function getProduct(
   );
 }
 
+export async function getProductRecommendations(
+  productId: string,
+  locale?: Locale,
+  limit = 4,
+): Promise<ProductListResponse> {
+  if (USE_MOCK) return (await getMock()).getProductRecommendations(productId, locale, limit);
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (locale) params.set("locale", locale);
+  return apiClient.get<ProductListResponse>(
+    `/v1/products/${encodeURIComponent(productId)}/recommendations?${params}`,
+  );
+}
+
 export async function getSavedProducts(
   locale?: Locale,
   page = 1,
