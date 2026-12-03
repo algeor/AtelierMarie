@@ -12,12 +12,36 @@ Luxury handcrafted candle e-commerce platform.
 
 ```
 ├── app/              # Python backend (FastAPI)
-├── frontend/         # Next.js 14 frontend
-├── deploy/           # Nginx, systemd, provisioning, Docker deployment guide
-├── openspec/         # Feature specifications
-├── compose.yml       # Docker Compose stack (backend + frontend)
+├── frontend/         # Next.js frontend
+├── alembic/          # Database migrations
+├── data/             # Courier reference data
+├── scripts/          # Development and operational commands
+├── tests/            # Backend tests
+├── technical_documentation/
+│   └── deploy/       # Deployment guides and reference configuration
+├── compose.yml       # Docker Compose stack (Postgres, migrations, backend, frontend)
 └── Dockerfile.backend
 ```
+
+### Local workspace files
+
+AI tooling and feature plans stay on your machine: `.codex/`, `.agents/`,
+`.claude/`, `AGENTS.md`, `CLAUDE.md`, and `openspec/` are ignored by Git and Docker.
+Keep tool configuration in its standard discovery location. Store personal
+prompts in `.codex/prompts/` and work notes in `.codex/notes/`. These files are
+not included in a fresh clone. Shared documentation lives in
+[`technical_documentation/`](technical_documentation/README.md).
+
+`compose.override.yml` is a local, automatically loaded Compose override.
+The shared deployment overlays are `compose.external-db.yml` and
+`compose.secrets.yml`. Keep real environment files and `secrets/` local;
+commit only the environment examples.
+
+Runtime databases, accounting exports (`data/exports/`), analytics, temporary
+video uploads, browser snapshots, and test reports are excluded from Git and
+Docker. Courier reference JSON remains in the backend build. Product assets
+remain tracked; backend `static/` stays outside the image, while bundled
+frontend assets in `frontend/public/` remain in the frontend build.
 
 ## Quick Start
 

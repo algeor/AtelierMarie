@@ -1,6 +1,6 @@
 # Documentation Reorganization Summary
 
-**Date:** 2026-08-08  
+**Date:** 2026-08-08
 **Status:** ✅ Complete
 
 ## What Was Done
@@ -75,7 +75,7 @@ technical_documentation/
 
 ## What Didn't Change
 
-- **Source of truth remains:** CLAUDE.md (project rules checked into repo)
+- **Source of truth remains:** CLAUDE.md (local project rules)
 - **Feature specs remain:** openspec/changes/*/design.md
 - **Existing folder structure preserved:** Nothing deleted, just new content added
 - **docs/ folder:** Retains all reference material, test plans, notes

@@ -1,17 +1,31 @@
-.venv
-.idea/
+# Python dependencies and caches
+.venv/
 __pycache__/
-*.pyc
+*.py[cod]
 *.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Runtime data (courier reference JSON and product assets remain tracked)
 *.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
 *.duckdb
 *.jsonl
 analytics-data/
+video-temp/
+data/exports/
+
+# JavaScript dependencies and build output
 node_modules/
 .next/
 frontend/.next-build/
 frontend/.next-dev/
-.DS_Store
+frontend/out/
 *.tsbuildinfo
 
 # Environment files (may contain secrets)
@@ -23,19 +37,28 @@ frontend/.next-dev/
 secrets/
 
 # Development
+.idea/
+.DS_Store
 .coverage
-.pytest_cache/
+coverage/
+htmlcov/
 dev/
+.tmp/
+.playwright-mcp/
+qa-artifacts/
+test-results/
+playwright-report/
+
+# Machine-specific Docker Compose settings (automatically loaded locally)
+/compose.override.yml
 
 # Logs (dev-server output, e.g. frontend/ds-dev.log)
 *.log
 
-# AI agents
+# Local AI tools, instructions, notes, and feature planning
 .agents/
 AGENTS.md
-
+CLAUDE.md
 .claude/
 .codex/
-
-# Runtime-generated accounting exports (not source of record)
-data/exports/
+/openspec/

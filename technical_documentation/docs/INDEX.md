@@ -1,6 +1,6 @@
 # Technical Documentation Index
 
-**Last updated:** 2026-08-08  
+**Last updated:** 2026-08-08
 **Total content:** 2,150 lines across 4 main docs + 1 index
 
 ---
@@ -29,7 +29,7 @@
 → **[DATABASE_SCHEMA.md](DATABASE_SCHEMA.md)** (Storage Rules)
 
 ### What Are the Project Rules?
-→ **[CLAUDE.md](../../CLAUDE.md)** (checked in; Coding Standards section)
+→ **[CLAUDE.md](../../CLAUDE.md)** (local; Coding Standards section)
 
 ### I'm Debugging Stripe Payments
 → **[ONBOARDING.md](ONBOARDING.md)** (Workflow: Debug Stripe Payment Issue)

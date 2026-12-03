@@ -8,7 +8,7 @@
 
 **Before:** High-level system overview (Layer 1 vs Layer 2, diagram).
 
-**After:** 
+**After:**
 - ✅ Expanded "Layer 1" section with **data model overview** (Products, Users, Orders, Delivery, Payments)
 - ✅ Added full **Postgres schema reference** (table relationships, key design decisions)
 - ✅ Detailed **data flows** for common operations (browse, add to cart, checkout, card payment)
@@ -69,7 +69,7 @@ POST /v1/admin/orders/{id}/courier/create-waybill — Create Speedy/Econt shipme
 
 **Before:** Setup instructions, Makefile targets, troubleshooting.
 
-**After:** 
+**After:**
 - ✅ **Enhanced "Start Here"** with 10 key facts (architecture, ports, default modes)
 - ✅ **"Development Workflows"** section (8 common scenarios):
   - Add a new product attribute
@@ -117,7 +117,7 @@ docs/DATABASE_SCHEMA.md (data definition)
   └─ Startup migrations & seeds
   └─ Courier admin schema notes
 
-CLAUDE.md (checked in — project rules)
+CLAUDE.md (local — project rules)
   └─ Coding standards
   └─ Layer separation rules
   └─ Testing requirements
@@ -203,4 +203,4 @@ These docs are now complete for current state. Future enhancements:
 - **How does checkout work?** → `ARCHITECTURE.md` → "Checkout Data Flow"
 - **Why is product ID a slug?** → `docs/DATABASE_SCHEMA.md` → "Storage Rules"
 - **How do I add a feature?** → `ONBOARDING.md` → "Development Workflows"
-- **What are the coding rules?** → `CLAUDE.md` (checked in)
+- **What are the coding rules?** → `CLAUDE.md` (local)

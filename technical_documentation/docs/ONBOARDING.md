@@ -16,7 +16,7 @@ Use these facts as the source of truth for local development:
 - **Frontend mock mode:** `NEXT_PUBLIC_USE_MOCK_API=true` (default for UI development, no backend needed)
 - **Frontend real mode:** `NEXT_PUBLIC_USE_MOCK_API=false` + `NEXT_PUBLIC_API_URL=http://localhost:8000` (integration testing)
 - **Dependencies:** Python from `pyproject.toml`, npm from `package.json`; no `requirements.txt`
-- **Database:** Postgres (local dev assumes `postgresql://atelier:atelier@localhost:5432/atelier_marie`)
+- **Database:** Postgres (configure `DATABASE_URL` with your local credentials; host `localhost:5432`, database `atelier_marie`)
 - **Key files:** `CLAUDE.md` (project rules), `docs/ARCHITECTURE.md` (system design), `docs/DATABASE_SCHEMA.md` (data model)
 
 ## Prerequisites
@@ -227,7 +227,7 @@ Backend settings live in `app/config.py` and load from `.env`.
 Important local backend variables:
 
 - `ENVIRONMENT=development` keeps local cookies HTTP-compatible.
-- `DATABASE_URL=postgresql://atelier:atelier@localhost:5432/atelier_marie` points at the local Postgres DB.
+- `DATABASE_URL` points at the local Postgres DB; set it using your local database credentials.
 - `JWT_SECRET=change-me-in-production` is acceptable only for local work.
 - `ADMIN_API_KEY=` disables API-key admin access until set.
 - `CORS_ORIGINS=["http://localhost:3000"]` allows the local frontend.
@@ -401,14 +401,14 @@ make test-chrome-stack
 2. **Check `.env`:** Ensure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `STRIPE_PUBLISHABLE_KEY` are set
 3. **Add logs:** Temporarily add `print()` or structured logging in `payment_service.py`
 4. **Trigger:** Create an order with card payment locally; watch the backend logs
-5. **Inspect:** Check `stripe_events` table for webhook records: `.venv/bin/psql postgresql://atelier:atelier@localhost:5432/atelier_marie -c "SELECT * FROM stripe_events ORDER BY received_at DESC LIMIT 5;"`
+5. **Inspect:** Check `stripe_events` table for webhook records: `psql "$DATABASE_URL" -c "SELECT * FROM stripe_events ORDER BY received_at DESC LIMIT 5;"`
 
 ### Workflow: Test Courier (Speedy/Econt) Functionality
 
 1. **Credentials:** Ensure `SPEEDY_API_USERNAME`, `SPEEDY_API_PASSWORD`, `SPEEDY_CLIENT_ID` or `ECONT_API_USERNAME`, `ECONT_API_PASSWORD` are set in `.env`
 2. **Health check:** Go to `/admin/delivery/speedy` or `/admin/delivery/econt` in the browser; click "Check Connection"
 3. **Live testing:** Create an order with the desired courier; the quote should reflect live pricing
-4. **Debugging:** Check `order_courier_events` table for failed requests: `.venv/bin/psql postgresql://atelier:atelier@localhost:5432/atelier_marie -c "SELECT * FROM order_courier_events ORDER BY created_at DESC LIMIT 10;"`
+4. **Debugging:** Check `order_courier_events` table for failed requests: `psql "$DATABASE_URL" -c "SELECT * FROM order_courier_events ORDER BY created_at DESC LIMIT 10;"`
 
 ### Workflow: Add a Test
 
@@ -527,7 +527,7 @@ Avoid these as first tasks:
 
 | Document | Content |
 |----------|---------|
-| `CLAUDE.md` (checked in) | Project philosophy, coding standards, testing rules |
+| `CLAUDE.md` (local) | Project philosophy, coding standards, testing rules |
 | `ARCHITECTURE.md` | System design, data flows, Layer 1 vs Layer 2, concurrency model |
 | `DATABASE_SCHEMA.md` | Full Postgres schema, indexes, constraints, migrations |
 | `API.md` | Complete endpoint reference with examples (auto-generated from OpenSpec) |
