@@ -309,7 +309,9 @@ class TestCheckoutSnapshot:
         )
         conn.commit()
         assert order["items"][0]["price_cents"] == 1
-        assert order["total_cents"] == 1
+        assert order["items_total_cents"] == 1
+        assert order["shipping_cents"] == 400
+        assert order["total_cents"] == 401
 
     def test_expired_discount_charges_full_price(self, conn, session_id, delivery):
         # Discount window already ended → checkout charges the post-expiry price
@@ -330,4 +332,6 @@ class TestCheckoutSnapshot:
         )
         conn.commit()
         assert order["items"][0]["price_cents"] == 3250
-        assert order["total_cents"] == 3250
+        assert order["items_total_cents"] == 3250
+        assert order["shipping_cents"] == 400
+        assert order["total_cents"] == 3650

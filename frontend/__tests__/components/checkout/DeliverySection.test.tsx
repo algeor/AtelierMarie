@@ -2,8 +2,8 @@
  * DeliverySection — courier door-delivery place picker.
  *
  * Focus: the served-place typeahead that autofills a read-only
- * postcode so ambiguous same-named towns (three "Садово") price live instead
- * of degrading to the flat fallback. Uses the real message files + next-intl
+ * postcode so ambiguous same-named towns (three "Садово") can be addressed
+ * correctly. Uses the real message files + next-intl
  * so the picker's labels/placeholders render exactly as in production.
  */
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
@@ -84,6 +84,17 @@ describe("DeliverySection — courier door place picker", () => {
   beforeEach(() => {
     getDeliveryPlaces.mockReset();
     getDeliveryPlaces.mockResolvedValue(SADOVO_PLACES);
+  });
+
+  it("invalidates the submitted city and postcode as soon as a confirmed city is edited", () => {
+    const onChange = renderSection({ method: "door", door: {
+      courier: "econt", city: "София", postal_code: "1000", street: "Street 1", phone: "+359888123456",
+    } });
+    onChange.mockClear();
+    fireEvent.change(screen.getByLabelText("City *"), { target: { value: "Пло" } });
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      door: expect.objectContaining({ city: "", postal_code: "" }),
+    }));
   });
 
   it("shows ambiguous same-named places as distinct 'name — region' rows", async () => {
@@ -252,7 +263,7 @@ describe("DeliverySection — courier door place picker", () => {
     const onChange = renderSection({}, vi.fn(), ALL_COURIERS_DISABLED);
 
     expect(
-      screen.getByText(/Delivery will be handled by Atelier Marie for €3.50/),
+      screen.getByText(/Atelier Marie will deliver for €4 in Sofia or €6 elsewhere/),
     ).toBeInTheDocument();
     await waitFor(() =>
       expect(onChange).toHaveBeenCalledWith(

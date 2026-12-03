@@ -1,4 +1,4 @@
-"""Shipping-pricing request/response models (shipping-pricing — Phase A).
+"""Shipping preview request/response models.
 
 `ShippingQuote` is the normalized shape returned by both courier clients and
 the `/v1/delivery/calculate` endpoint. `CalculateShippingRequest` is the
@@ -38,9 +38,8 @@ def parse_price_cents(total: object) -> int | None:
 class ShippingQuote(BaseModel):
     """Normalized shipping price for one courier, with provenance.
 
-    `is_fallback` is true whenever `price_source != "live"`. `quoted_at` is a
-    Canonical UTC timestamp stamped by the orchestrator when the quote is
-    produced — echoed back at checkout and persisted for later reconciliation.
+    Fixed fees are non-fallback with no quote timestamp. Historical courier
+    quotes may still carry live/table/flat provenance.
     """
 
     courier: Courier
@@ -52,14 +51,10 @@ class ShippingQuote(BaseModel):
 
 
 class ShippingAddress(BaseModel):
-    """Door address for a PRICE PREVIEW — deliberately looser than checkout.
+    """Destination for a fixed-fee preview.
 
-    The checkout `DeliveryDoor` requires phone/postal_code/street for the real
-    waybill. Pricing needs none of that: the couriers send a placeholder
-    receiver and only read city (+ postcode to disambiguate same-named towns).
-    So only `city` is required here; the rest refine the quote when present.
-    `phone` is intentionally absent — a preview must not force the shopper to
-    enter one before seeing a price.
+    Only city affects the fee. Other address fields remain optional for legacy
+    callers; checkout still requires complete delivery details.
     """
 
     courier: Courier

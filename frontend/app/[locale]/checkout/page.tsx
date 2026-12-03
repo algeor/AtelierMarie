@@ -8,7 +8,6 @@ import { useCart } from "@/contexts/CartContext";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   createOrder,
-  calculateShipping,
   getDeliverySettings,
   getPublicPaymentSettings,
 } from "@/lib/api";
@@ -18,11 +17,9 @@ import { useLocalizedError } from "@/lib/useLocalizedError";
 import { useCookieConsent } from "@/contexts/CookieConsentContext";
 import { policyPath } from "@/lib/legal";
 import { formatPrice } from "@/lib/utils";
+import { deliveryShippingCents } from "@/lib/shipping";
 import { resolveMediaUrl } from "@/lib/media";
-import {
-  FREE_SHIPPING_THRESHOLD_CENTS,
-  INTERNAL_DELIVERY_CENTS,
-} from "@/lib/constants";
+import { FREE_SHIPPING_THRESHOLD_CENTS } from "@/lib/constants";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import {
@@ -30,50 +27,15 @@ import {
   validateDelivery,
   type DeliveryValidationErrors,
 } from "@/components/checkout/DeliverySection";
-import { CourierComparison } from "@/components/checkout/CourierComparison";
 import { ShippingPriceSummary } from "@/components/checkout/ShippingPriceSummary";
 import type {
-  CalculateShippingRequest,
-  Courier,
-  CourierDeliveryMethod,
   DeliveryInfo,
   DeliverySettingsResponse,
   PaymentMethod,
   PublicPaymentSettingsResponse,
-  ShippingPriceSource,
-  ShippingQuote,
 } from "@/lib/types";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-type DeliveryPhase = "method" | "approximate" | "exact" | "ready";
-
-const ALL_COURIERS: Courier[] = ["speedy", "econt"];
-
-function courierMethodEnabled(
-  settings: DeliverySettingsResponse | null,
-  courier: Courier,
-  method: CourierDeliveryMethod,
-): boolean {
-  if (!settings) return true;
-  const key = `${courier}_${method}_enabled` as keyof Pick<
-    DeliverySettingsResponse,
-    | "speedy_office_enabled"
-    | "speedy_door_enabled"
-    | "econt_office_enabled"
-    | "econt_door_enabled"
-  >;
-  return settings[key];
-}
-
-function enabledCouriersForMethod(
-  settings: DeliverySettingsResponse | null,
-  method: CourierDeliveryMethod,
-): Courier[] {
-  return ALL_COURIERS.filter((courier) =>
-    courierMethodEnabled(settings, courier, method),
-  );
-}
 
 export default function CheckoutPage() {
   const t = useTranslations("checkout");
@@ -104,14 +66,6 @@ export default function CheckoutPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  // Shipping-pricing state (Phase A)
-  const [deliveryPhase, setDeliveryPhase] = useState<DeliveryPhase>("method");
-  const [quotes, setQuotes] = useState<ShippingQuote[]>([]);
-  const [selectedQuote, setSelectedQuote] = useState<ShippingQuote | null>(
-    null,
-  );
-  const [quotesLoading, setQuotesLoading] = useState(false);
-  const [shippingError, setShippingError] = useState(false);
   const [deliverySettings, setDeliverySettings] =
     useState<DeliverySettingsResponse | null>(null);
 
@@ -268,172 +222,10 @@ export default function CheckoutPage() {
     });
   }, [name, validateName]);
 
-  // --- Shipping calculation (two-phase) ---
-  // Derive the calculate request from the exposed delivery state and cart total.
-  // On city/address entry → approximate (both couriers); on office/address
-  // confirmation → exact (chosen courier only). Free shipping short-circuits.
+  // Fixed fees are derived from the current form, never from a previous request.
   const method = delivery.method;
-  const office = delivery.office ?? null;
-  const door = delivery.door ?? null;
-  const internal = delivery.internal ?? null;
-  const currentCourier: Courier | undefined = office?.courier ?? door?.courier;
-  const officeConfirmed = Boolean(office?.office_id);
-  const officeCity = office?.city ?? "";
-  const officeId = office?.office_id ?? null;
-  const doorCity = door?.city ?? "";
-  const doorPostal = door?.postal_code ?? "";
-  const doorStreet = door?.street ?? "";
-  const doorComplete = Boolean(doorCity && doorPostal && doorStreet);
-  const internalComplete = Boolean(
-    internal?.city && internal.postal_code && internal.street,
-  );
-
-  useEffect(() => {
-    if (!method) {
-      setDeliveryPhase("method");
-      setQuotes([]);
-      setSelectedQuote(null);
-      setShippingError(false);
-      return;
-    }
-
-    if (method === "internal") {
-      setDeliveryPhase(internalComplete ? "ready" : "method");
-      setQuotes([]);
-      setSelectedQuote(null);
-      setShippingError(false);
-      return;
-    }
-
-    if (!currentCourier) {
-      setDeliveryPhase("method");
-      setQuotes([]);
-      setSelectedQuote(null);
-      setShippingError(false);
-      return;
-    }
-
-    if (!courierMethodEnabled(deliverySettings, currentCourier, method)) {
-      setDeliveryPhase("method");
-      setQuotes([]);
-      setSelectedQuote(null);
-      setShippingError(false);
-      return;
-    }
-
-    // Free shipping — no courier call needed.
-    if (qualifiesForFreeShipping) {
-      const freeQuote: ShippingQuote = {
-        courier: currentCourier,
-        cents: 0,
-        estimated_delivery_days: null,
-        is_fallback: false,
-        price_source: "live",
-        quoted_at: new Date().toISOString(),
-      };
-      setQuotes([freeQuote]);
-      setSelectedQuote(freeQuote);
-      setDeliveryPhase("ready");
-      setShippingError(false);
-      return;
-    }
-
-    const isExact = method === "office" ? officeConfirmed : doorComplete;
-    // Office mode quotes against the selected office's city; door mode against
-    // the typed city. Office approximate (no city yet) is skipped — it jumps
-    // straight to exact once an office is picked.
-    const city = method === "office" ? officeCity : doorCity;
-
-    // Approximate needs at least a city for door; office approximate is skipped
-    // (we quote only once an office — and thus its city — is selected).
-    if (!isExact && method === "door" && !doorCity) {
-      setDeliveryPhase("method");
-      setQuotes([]);
-      setSelectedQuote(null);
-      setShippingError(false);
-      return;
-    }
-    if (!isExact && method === "office") {
-      // Waiting for office selection — nothing to quote yet.
-      setDeliveryPhase("method");
-      setQuotes([]);
-      setSelectedQuote(null);
-      setShippingError(false);
-      return;
-    }
-
-    let cancelled = false;
-    const couriers: Courier[] = isExact
-      ? [currentCourier]
-      : enabledCouriersForMethod(deliverySettings, method);
-    if (couriers.length === 0) {
-      setDeliveryPhase("method");
-      setQuotes([]);
-      setSelectedQuote(null);
-      setShippingError(false);
-      return;
-    }
-    const payload: CalculateShippingRequest = {
-      method,
-      city,
-      office_id: method === "office" ? officeId : null,
-      address: method === "door" && door ? door : null,
-      items_total_cents: total_cents,
-      couriers,
-    };
-
-    // Debounce so door-address keystrokes don't fire a request each time.
-    const timer = setTimeout(() => {
-      setQuotesLoading(true);
-      setShippingError(false);
-      setDeliveryPhase(isExact ? "exact" : "approximate");
-      calculateShipping(payload)
-        .then((res) => {
-          if (cancelled) return;
-          setQuotes(res.quotes);
-          setSelectedQuote((prev) => {
-            if (isExact) return res.quotes[0] ?? null;
-            const match = prev
-              ? res.quotes.find((q) => q.courier === prev.courier)
-              : undefined;
-            return match ?? res.quotes[0] ?? null;
-          });
-          if (isExact) setDeliveryPhase("ready");
-        })
-        .catch(() => {
-          if (!cancelled) {
-            // Surface the failure so a sub-€50 customer isn't silently stranded
-            // with only the generic "choose a shipping option" message.
-            setQuotes([]);
-            setSelectedQuote(null);
-            setShippingError(true);
-          }
-        })
-        .finally(() => {
-          if (!cancelled) setQuotesLoading(false);
-        });
-    }, 400);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [
-    method,
-    currentCourier,
-    officeConfirmed,
-    officeCity,
-    officeId,
-    doorComplete,
-    doorCity,
-    doorPostal,
-    doorStreet,
-    internalComplete,
-    door,
-    total_cents,
-    qualifiesForFreeShipping,
-    deliverySettings,
-  ]);
+  const currentCourier = delivery.office?.courier ?? delivery.door?.courier;
+  const shippingCents = deliveryShippingCents(delivery, total_cents);
 
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
@@ -472,14 +264,6 @@ export default function CheckoutPage() {
       setErrors({});
       setDeliveryErrors({});
 
-      const isInternalDelivery = normalized.method === "internal";
-
-      // Require a courier quote unless this is free or in-house delivery.
-      if (!qualifiesForFreeShipping && !isInternalDelivery && !selectedQuote) {
-        setSubmitError(t("delivery.shippingRequired"));
-        return;
-      }
-
       const availablePaymentMethods =
         paymentSettings?.available_payment_methods ?? [];
       if (!availablePaymentMethods.includes(paymentMethod)) {
@@ -487,22 +271,12 @@ export default function CheckoutPage() {
         return;
       }
 
+      const shippingCents = deliveryShippingCents(normalized, total_cents);
+      if (shippingCents === null) {
+        setSubmitError(t("delivery.shippingRequired"));
+        return;
+      }
       setIsSubmitting(true);
-      const shippingCents = qualifiesForFreeShipping
-        ? 0
-        : isInternalDelivery
-          ? INTERNAL_DELIVERY_CENTS
-          : (selectedQuote?.cents ?? 0);
-      const shippingPriceSource: ShippingPriceSource =
-        qualifiesForFreeShipping || isInternalDelivery
-          ? "live"
-          : (selectedQuote?.price_source ?? "live");
-      const shippingIsFallback = qualifiesForFreeShipping || isInternalDelivery
-        ? false
-        : (selectedQuote?.is_fallback ?? false);
-      const shippingQuotedAt = qualifiesForFreeShipping || isInternalDelivery
-        ? null
-        : (selectedQuote?.quoted_at ?? null);
 
       try {
         trackAnalytics("order_submit", {
@@ -519,9 +293,9 @@ export default function CheckoutPage() {
           payment_method: paymentMethod,
           analytics_consent: analyticsConsent,
           shipping_cents: shippingCents,
-          shipping_price_source: shippingPriceSource,
-          shipping_is_fallback: shippingIsFallback,
-          shipping_quoted_at: shippingQuotedAt,
+          shipping_price_source: "fixed",
+          shipping_is_fallback: false,
+          shipping_quoted_at: null,
         });
         if (order.stripe_checkout_url) {
           trackAnalytics("payment_redirect", {
@@ -564,8 +338,6 @@ export default function CheckoutPage() {
       tRoot,
       getLocalizedError,
       total_cents,
-      qualifiesForFreeShipping,
-      selectedQuote,
       unavailable_items,
     ],
   );
@@ -638,7 +410,7 @@ export default function CheckoutPage() {
             id="checkout-form"
             onSubmit={handleSubmit}
             noValidate
-            data-delivery-phase={deliveryPhase}
+            data-delivery-phase={shippingCents === null ? "method" : "ready"}
           >
             <div aria-live="polite" className="mb-6">
               {submitError && (
@@ -760,16 +532,9 @@ export default function CheckoutPage() {
               deliverySettings={deliverySettings}
             />
 
-            {/* Courier price comparison — shown once a quote can be calculated */}
-            {!qualifiesForFreeShipping &&
-              (quotesLoading || quotes.length > 0) && (
-                <CourierComparison
-                  quotes={quotes}
-                  selectedCourier={selectedQuote?.courier ?? null}
-                  onSelect={setSelectedQuote}
-                  isLoading={quotesLoading}
-                />
-              )}
+            <p className="mb-6 text-sm text-muted">
+              {t("delivery.fixedRateNotice")}
+            </p>
 
             {/* Free-shipping celebration once the cart clears the threshold. */}
             {qualifiesForFreeShipping &&
@@ -782,16 +547,6 @@ export default function CheckoutPage() {
                   {t("delivery.freeShippingAchieved")}
                 </p>
               )}
-
-            {/* Calculate failure — offer the customer a way forward. */}
-            {shippingError && !quotesLoading && (
-              <div
-                className="mb-6 rounded-brand border border-error/20 bg-error/10 px-4 py-3 text-sm text-error"
-                role="alert"
-              >
-                {t("delivery.shippingError")}
-              </div>
-            )}
 
             {/* Order Notes */}
             <div className="mb-6">
@@ -940,13 +695,7 @@ export default function CheckoutPage() {
               <div className="mt-4 border-t editorial-divider pt-4">
                 <ShippingPriceSummary
                   itemsTotalCents={total_cents}
-                  shippingCents={
-                    qualifiesForFreeShipping
-                      ? 0
-                      : method === "internal"
-                        ? INTERNAL_DELIVERY_CENTS
-                      : (selectedQuote?.cents ?? null)
-                  }
+                  shippingCents={shippingCents}
                 />
               </div>
 

@@ -84,7 +84,9 @@ vi.mock("@/lib/api", () => ({
   }),
 }));
 
-vi.mock("@/components/checkout/DeliverySection", () => ({
+vi.mock("@/components/checkout/DeliverySection", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/checkout/DeliverySection")>();
+  return ({
   DeliverySection: ({ onChange }: { onChange: (value: unknown) => void }) => {
     React.useEffect(() => {
       onChange({
@@ -100,25 +102,24 @@ vi.mock("@/components/checkout/DeliverySection", () => ({
         door: null,
       });
     }, [onChange]);
-    return <div data-testid="delivery-section" />;
+    return <div data-testid="delivery-section">
+      <button type="button" onClick={() => onChange({ method: "door", door: {
+        courier: "econt", city: "София", postal_code: "1000", street: "Street 1", phone: "+359888123456",
+      } })}>Choose Econt Sofia</button>
+      <button type="button" onClick={() => onChange({ method: "door", door: {
+        courier: "speedy", city: "София", postal_code: "1000", street: "Street 1", phone: "+359888123456",
+      } })}>Choose Speedy Sofia</button>
+      <button type="button" onClick={() => onChange({ method: "door", door: {
+        courier: "speedy", city: "Пловдив", postal_code: "4000", street: "Street 1", phone: "+359888123456",
+      } })}>Choose Plovdiv</button>
+      <button type="button" onClick={() => onChange({ method: "door", door: {
+        courier: "speedy", city: "", postal_code: "", street: "Street 1", phone: "+359888123456",
+      } })}>Clear city</button>
+    </div>;
   },
-  validateDelivery: () => ({
-    valid: true,
-    errors: {},
-    normalized: {
-      method: "office",
-      office: {
-        courier: "speedy",
-        office_id: "SP-1",
-        office_name: "Speedy Office 1",
-        office_type: "office",
-        city: "Sofia",
-        phone: "+359888123456",
-      },
-      door: null,
-    },
-  }),
-}));
+  validateDelivery: actual.validateDelivery,
+  });
+});
 
 vi.mock("next/link", () => ({
   default: ({ children, href }: { children: React.ReactNode; href: string }) => (
@@ -133,7 +134,7 @@ vi.mock("next/image", () => ({
   ),
 }));
 
-import { createOrder, getPublicPaymentSettings } from "@/lib/api";
+import { calculateShipping, createOrder, getPublicPaymentSettings } from "@/lib/api";
 import CheckoutPage from "@/app/[locale]/checkout/page";
 
 const mockedCreateOrder = vi.mocked(createOrder);
@@ -160,6 +161,7 @@ describe("Checkout Page", () => {
     ];
     mockCartState.unavailable_items = [];
     mockCartState.item_count = 1;
+    mockCartState.total_cents = 2000;
   });
 
   it("redirects to /products when cart is empty", () => {
@@ -220,7 +222,9 @@ describe("Checkout Page", () => {
     });
     expect(screen.getAllByText("€20.00").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("Shipping")).toBeInTheDocument();
-    expect(screen.getByText("Calculated at delivery step")).toBeInTheDocument();
+    expect(screen.getByText("€4.00")).toBeInTheDocument();
+    expect(screen.getByText("€24.00")).toBeInTheDocument();
+    expect(calculateShipping).not.toHaveBeenCalled();
   });
 
   it("renders the order summary before the submit action", async () => {
@@ -325,9 +329,6 @@ describe("Checkout Page", () => {
     fireEvent.change(nameInput, { target: { value: "Test Buyer" } });
 
     await waitFor(() => {
-      expect(screen.getByRole("radio", { name: /speedy/i })).toBeChecked();
-    });
-    await waitFor(() => {
       expect(screen.getByRole("radio", { name: "Cash on delivery" })).toBeChecked();
     });
 
@@ -340,6 +341,10 @@ describe("Checkout Page", () => {
           customer_email: "test@example.com",
           customer_name: "Test Buyer",
           payment_method: "cod",
+          shipping_cents: 400,
+          shipping_price_source: "fixed",
+          shipping_is_fallback: false,
+          shipping_quoted_at: null,
         })
       );
     });
@@ -389,9 +394,6 @@ describe("Checkout Page", () => {
     fireEvent.change(screen.getByLabelText(/name/i), { target: { value: "Test Buyer" } });
 
     await waitFor(() => {
-      expect(screen.getByRole("radio", { name: /speedy/i })).toBeChecked();
-    });
-    await waitFor(() => {
       expect(screen.getByRole("radio", { name: "Card (pay online)" })).toBeChecked();
     });
 
@@ -403,4 +405,48 @@ describe("Checkout Page", () => {
       );
     });
   });
+  it.each([
+    ["Choose Speedy Sofia", 400, "€24.00"],
+    ["Choose Plovdiv", 600, "€26.00"],
+  ])("submits the current fee immediately after %s", async (choice, cents, total) => {
+    mockedCreateOrder.mockRejectedValue(new Error("Local test failure"));
+    renderWithIntl(<CheckoutPage />);
+    await screen.findByRole("radio", { name: "Cash on delivery" });
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "test@example.com" } });
+    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: "Test Buyer" } });
+    fireEvent.click(screen.getByRole("button", { name: "Choose Econt Sofia" }));
+    fireEvent.click(screen.getByRole("button", { name: choice }));
+    expect(screen.getByText(total)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Place Order" }));
+    expect(mockedCreateOrder).toHaveBeenCalledWith(expect.objectContaining({ shipping_cents: cents, shipping_price_source: "fixed" }));
+    expect(calculateShipping).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Place Order" })).toBeEnabled());
+  });
+
+  it("clearing a destination immediately makes shipping pending and blocks submission", async () => {
+    renderWithIntl(<CheckoutPage />);
+    await screen.findByRole("radio", { name: "Cash on delivery" });
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "test@example.com" } });
+    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: "Test Buyer" } });
+    fireEvent.click(screen.getByRole("button", { name: "Clear city" }));
+    expect(screen.queryByText("€4.00")).not.toBeInTheDocument();
+    expect(screen.getByText("Select a delivery destination")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Place Order" }));
+    expect(mockedCreateOrder).not.toHaveBeenCalled();
+  });
+
+  it("updates immediately when the cart crosses the free-shipping threshold in either direction", () => {
+    const { rerender } = renderWithIntl(<CheckoutPage />);
+    expect(screen.getByText("€4.00")).toBeInTheDocument();
+    mockCartState.total_cents = 5000;
+    rerender(<CheckoutPage />);
+    expect(screen.queryByText("€4.00")).not.toBeInTheDocument();
+    expect(screen.getByText("Free", { exact: true })).toBeInTheDocument();
+    mockCartState.total_cents = 4999;
+    rerender(<CheckoutPage />);
+    expect(screen.getByText("€4.00")).toBeInTheDocument();
+    expect(screen.getByText("€53.99")).toBeInTheDocument();
+    expect(calculateShipping).not.toHaveBeenCalled();
+  });
+
 });

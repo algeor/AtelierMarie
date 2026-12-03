@@ -122,3 +122,54 @@ describe("mock-api delivery place search", () => {
     expect(places).toContainEqual({ name: "Садово", region: "Пловдив", postal_code: "4122" });
   });
 });
+
+
+describe("mock fixed delivery pricing", () => {
+  beforeEach(() => vi.resetModules());
+
+  it.each([["София", 400], ["Пловдив", 600]] as const)("enforces the fee for %s despite a forged amount", async (city, expected) => {
+    const api = await import("@/lib/mock-api");
+    await api.addToCart("lavender-dreams-300ml", 1);
+    const order = await api.createOrder({
+      customer_email: "test@example.com", customer_name: "Test Buyer", payment_method: "card",
+      delivery: { method: "door", door: { courier: "econt", city, postal_code: "1000", street: "Street 1", phone: "+359888123456" } },
+      shipping_cents: 0, shipping_price_source: "flat", shipping_is_fallback: true,
+    });
+    expect(order.shipping_cents).toBe(expected);
+    expect(order.shipping_price_source).toBe("fixed");
+    expect(order.shipping_is_fallback).toBe(false);
+    expect(order.total_cents).toBe(order.items_total_cents + expected);
+    const persisted = await api.getOrder(order.id);
+    expect(persisted.shipping_cents).toBe(expected);
+  });
+
+  it("uses the office catalogue city in previews and orders", async () => {
+    const api = await import("@/lib/mock-api");
+    const offices = await api.getDeliveryOffices("econt", "Пловдив");
+    const office = offices[0]!;
+    expect(office).toBeDefined();
+    const quote = await api.calculateShipping({ method: "office", city: "Sofia", office_id: office.id, couriers: ["econt"], items_total_cents: 2000 });
+    expect(quote.quotes[0]).toMatchObject({ cents: 600, price_source: "fixed", is_fallback: false, quoted_at: null });
+    await api.addToCart("lavender-dreams-300ml", 1);
+    const order = await api.createOrder({
+      customer_email: "test@example.com", customer_name: "Test Buyer", payment_method: "card",
+      delivery: { method: "office", office: { courier: "econt", office_id: office.id, office_name: office.name, office_type: office.type, city: "Sofia", phone: "+359888123456" } },
+      shipping_cents: 0,
+    });
+    expect(order.shipping_cents).toBe(600);
+    expect(order.delivery_details).toMatchObject({ city: "Пловдив" });
+  });
+
+  it("keeps free delivery for a qualifying cart", async () => {
+    const api = await import("@/lib/mock-api");
+    await api.addToCart("lavender-dreams-300ml", 3);
+    const order = await api.createOrder({
+      customer_email: "test@example.com", customer_name: "Test Buyer", payment_method: "card",
+      delivery: { method: "door", door: { courier: "speedy", city: "София", postal_code: "1000", street: "Street 1", phone: "+359888123456" } },
+      shipping_cents: 400,
+    });
+    expect(order.items_total_cents).toBeGreaterThanOrEqual(5000);
+    expect(order.shipping_cents).toBe(0);
+    expect(order.total_cents).toBe(order.items_total_cents);
+  });
+});

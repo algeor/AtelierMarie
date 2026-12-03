@@ -587,17 +587,18 @@
       "priceExact": "Shipping",
       "calculating": "Calculating shipping...",
       "shippingLabel": "Shipping",
-      "shippingPending": "Calculated at delivery step",
+      "shippingPending": "Select a delivery destination",
       "shippingRequired": "Please choose a shipping option",
       "shippingError": "We couldn't calculate shipping just now. Please check your address and try again.",
       "freeShipping": "Free",
       "total": "Total",
       "amountToFreeShipping": "Add {amount} more for free shipping",
+      "fixedRateNotice": "Delivery is €4 in Sofia and €6 elsewhere in Bulgaria. Free delivery on orders of €50 or more.",
       "freeShippingAchieved": "You've unlocked free shipping!",
       "deliveryEstimate": "Est. {days} business days",
       "fallbackDisclaimer": "This is an estimated price — the final shipping cost may vary slightly.",
       "internal": {
-        "notice": "Speedy and Econt are unavailable right now. Delivery will be handled by Atelier Marie for €3.50, or free over €50."
+        "notice": "Speedy and Econt are unavailable right now. Atelier Marie will deliver for €4 in Sofia or €6 elsewhere in Bulgaria. Free delivery on orders of €50 or more."
       },
       "display": {
         "sectionTitle": "Delivery",

@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field, computed_field, field_validator, model_validator
 
+from app.constants import ShippingPriceSource
 from app.models.delivery import DeliveryInfo
 
 OrderStatus = Literal[
@@ -132,7 +133,7 @@ class OrderResponse(BaseModel):
     fulfillment_status: FulfillmentStatus = "ready"
     items_total_cents: int
     shipping_cents: int = 0
-    shipping_price_source: Literal["live", "table", "flat"] = "live"
+    shipping_price_source: ShippingPriceSource = "live"
     shipping_is_fallback: bool = False
     total_cents: int
     customer_email: str
@@ -250,11 +251,9 @@ class CreateOrderRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
     payment_method: PaymentMethod = "cod"
     analytics_consent: bool = False
-    # Shipping price + provenance echoed from the selected quote (shipping-pricing).
-    # Server re-enforces free shipping and range-validates shipping_cents — the
-    # client value is advisory, not trusted (parent Decision 16).
+    # Legacy advisory fields: the server independently sets fixed shipping and provenance.
     shipping_cents: int = Field(default=0, ge=0)
-    shipping_price_source: Literal["live", "table", "flat"] = "live"
+    shipping_price_source: ShippingPriceSource = "live"
     shipping_is_fallback: bool = False
     shipping_quoted_at: str | None = Field(default=None, max_length=32)
     invoice_profile: InvoiceProfile | None = None

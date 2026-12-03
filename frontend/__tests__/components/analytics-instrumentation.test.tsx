@@ -149,6 +149,7 @@ vi.mock("@/components/checkout/DeliverySection", () => ({
             office_id: "SP-1",
             office_name: "Speedy Office 1",
             office_type: "office",
+            city: "Sofia",
             phone: "+359888123456",
           },
           door: null,
@@ -168,6 +169,7 @@ vi.mock("@/components/checkout/DeliverySection", () => ({
         office_id: "SP-1",
         office_name: "Speedy Office 1",
         office_type: "office",
+        city: "Sofia",
         phone: "+359888123456",
       },
       door: null,
@@ -375,8 +377,6 @@ describe("storefront analytics instrumentation", () => {
       "delivery_selected",
       { delivery_method: "office", delivery_courier: "speedy" }
     );
-    const shippingOption = await screen.findByRole("radio", { name: /speedy/i });
-    fireEvent.click(shippingOption);
 
     fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "test@example.com" } });
     fireEvent.change(screen.getByLabelText(/name/i), { target: { value: "Test Buyer" } });

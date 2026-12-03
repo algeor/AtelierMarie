@@ -3,6 +3,7 @@
  * Used when NEXT_PUBLIC_USE_MOCK_API is true (the default in development).
  */
 
+import { deliveryShippingCents, fixedShippingCents } from "@/lib/shipping";
 import type {
   AdminProductFilters,
   AdminProductListResponse,
@@ -117,7 +118,6 @@ import type {
   PublicPaymentSettingsResponse,
   RecordCodSettlementRequest,
   ReturnCaseResponse,
-  ShippingQuote,
   ProductResponse,
   ProductVideo,
   PublicBannerResponse,
@@ -2577,10 +2577,6 @@ export async function getDeliveryPlaces(
     .map((entry) => entry.place);
 }
 
-const MOCK_FREE_SHIPPING_THRESHOLD_CENTS = 5000;
-const MOCK_FALLBACK_SHIPPING_CENTS = 500;
-const MOCK_INTERNAL_DELIVERY_CENTS = 350;
-
 let mockDeliverySettings: DeliverySettingsResponse = {
   speedy_office_enabled: true,
   speedy_door_enabled: true,
@@ -2686,78 +2682,35 @@ function paymentEnabled(method: PaymentMethod): boolean {
   return mockDeliverySettings[key];
 }
 
-/** Base live prices per courier (cents) + delivery estimate (days). */
-const MOCK_LIVE_QUOTES: Record<Courier, { cents: number; days: number }> = {
-  speedy: { cents: 650, days: 2 },
-  econt: { cents: 590, days: 3 },
-};
-
-/**
- * Mock the shipping calculator.
- * - Free shipping (0¢, live) when items_total_cents >= threshold.
- * - Otherwise returns live quotes for each requested courier.
- * - Set `address.city` to "fallback" (case-insensitive) or `office_id` to
- *   "fallback" to simulate a courier outage → flat fallback quotes.
- */
+/** Compatibility preview uses the same fixed rule as checkout and mock orders. */
 export async function calculateShipping(
   payload: CalculateShippingRequest,
 ): Promise<CalculateShippingResponse> {
   await delay();
-  if (
-    payload.couriers.some(
-      (courier) => !deliveryEnabled(courier, payload.method),
-    )
-  ) {
-    mockError(
-      "DELIVERY_METHOD_UNAVAILABLE",
-      "Delivery method is currently unavailable",
-    );
+  if (payload.couriers.some((courier) => !deliveryEnabled(courier, payload.method))) {
+    mockError("DELIVERY_METHOD_UNAVAILABLE", "Delivery method is currently unavailable");
   }
-  const now = new Date().toISOString();
-  const couriers =
-    payload.couriers.length > 0
-      ? payload.couriers
-      : (["speedy", "econt"] as Courier[]);
-
-  if (payload.items_total_cents >= MOCK_FREE_SHIPPING_THRESHOLD_CENTS) {
-    return {
-      quotes: couriers.map((courier) => ({
-        courier,
-        cents: 0,
-        estimated_delivery_days: MOCK_LIVE_QUOTES[courier].days,
-        is_fallback: false,
-        price_source: "live",
-        quoted_at: now,
-      })),
-    };
-  }
-
-  const simulateFallback =
-    payload.city.toLowerCase() === "fallback" ||
-    payload.office_id === "fallback";
-
-  const quotes: ShippingQuote[] = couriers.map((courier) => {
-    if (simulateFallback) {
+  return {
+    quotes: payload.couriers.map((courier) => {
+      let city = payload.method === "door" && payload.address
+        ? payload.address.city : payload.city;
+      if (payload.method === "office" && payload.office_id) {
+        const office = MOCK_OFFICES[courier].find((entry) => entry.id === payload.office_id);
+        if (!office) mockError("INVALID_DELIVERY_OFFICE", "Unknown delivery office");
+        city = office.city;
+      }
+      const cents = fixedShippingCents(city, payload.items_total_cents);
+      if (cents === null) mockError("VALIDATION_ERROR", "City is required");
       return {
         courier,
-        cents: MOCK_FALLBACK_SHIPPING_CENTS,
+        cents,
         estimated_delivery_days: null,
-        is_fallback: true,
-        price_source: "flat",
+        price_source: "fixed",
+        is_fallback: false,
         quoted_at: null,
       };
-    }
-    return {
-      courier,
-      cents: MOCK_LIVE_QUOTES[courier].cents,
-      estimated_delivery_days: MOCK_LIVE_QUOTES[courier].days,
-      is_fallback: false,
-      price_source: "live",
-      quoted_at: now,
-    };
-  });
-
-  return { quotes };
+    }),
+  };
 }
 
 export async function createOrder(
@@ -2768,14 +2721,29 @@ export async function createOrder(
   if (!customerName) {
     mockError("VALIDATION_ERROR", "Name is required");
   }
+  let delivery = data.delivery;
+  if (delivery.method === "office" && delivery.office) {
+    const supplied = delivery.office;
+    const office = MOCK_OFFICES[supplied.courier].find((entry) => entry.id === supplied.office_id);
+    if (!office || office.type !== supplied.office_type) {
+      mockError("INVALID_DELIVERY_OFFICE", "Unknown delivery office");
+    }
+    delivery = { ...delivery, office: {
+      ...supplied, city: office.city, office_name: office.name,
+      office_type: office.type, office_code: office.code ?? null,
+    } };
+  }
+  if (deliveryShippingCents(delivery, 0) === null) {
+    mockError("VALIDATION_ERROR", "Delivery destination is required");
+  }
   const courier =
-    data.delivery.method === "office"
-      ? data.delivery.office?.courier
-      : data.delivery.door?.courier;
+    delivery.method === "office"
+      ? delivery.office?.courier
+      : delivery.door?.courier;
   if (
     courier &&
-    data.delivery.method !== "internal" &&
-    !deliveryEnabled(courier, data.delivery.method)
+    delivery.method !== "internal" &&
+    !deliveryEnabled(courier, delivery.method)
   ) {
     mockError(
       "DELIVERY_METHOD_UNAVAILABLE",
@@ -2795,19 +2763,9 @@ export async function createOrder(
   const cart = buildCartResponse();
   const now = new Date().toISOString();
 
-  // Server-side free-shipping enforcement mirror: total >= threshold → 0¢, live.
-  const freeShipping = cart.total_cents >= MOCK_FREE_SHIPPING_THRESHOLD_CENTS;
-  const shipping_cents = freeShipping
-    ? 0
-    : data.delivery.method === "internal"
-      ? MOCK_INTERNAL_DELIVERY_CENTS
-      : (data.shipping_cents ?? 0);
-  const shipping_price_source = freeShipping
-    ? "live"
-    : (data.shipping_price_source ?? "live");
-  const shipping_is_fallback = freeShipping
-    ? false
-    : (data.shipping_is_fallback ?? false);
+  const shipping_cents = deliveryShippingCents(delivery, cart.total_cents)!;
+  const shipping_price_source = "fixed";
+  const shipping_is_fallback = false;
   const paymentMethod =
     data.payment_method === "card"
       ? "card"
@@ -2880,19 +2838,19 @@ export async function createOrder(
     customer_email: data.customer_email,
     customer_name: customerName,
     ships_when_complete: true,
-    delivery_method: data.delivery.method,
+    delivery_method: delivery.method,
     delivery_courier:
-      data.delivery.method === "office"
-        ? (data.delivery.office?.courier ?? null)
-        : data.delivery.method === "internal"
+      delivery.method === "office"
+        ? (delivery.office?.courier ?? null)
+        : delivery.method === "internal"
           ? null
-        : (data.delivery.door?.courier ?? null),
+        : (delivery.door?.courier ?? null),
     delivery_details:
-      data.delivery.method === "office"
-        ? (data.delivery.office ?? null)
-        : data.delivery.method === "internal"
-          ? (data.delivery.internal ?? null)
-        : (data.delivery.door ?? null),
+      delivery.method === "office"
+        ? (delivery.office ?? null)
+        : delivery.method === "internal"
+          ? (delivery.internal ?? null)
+        : (delivery.door ?? null),
     notes: data.notes ?? null,
     items: orderItems,
     tracking_number: null,

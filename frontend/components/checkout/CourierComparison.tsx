@@ -5,8 +5,7 @@
  *
  * Renders one card per quote (Speedy / Econt) showing the price and delivery
  * estimate with a radio selection. A fallback disclaimer is shown **only** when
- * a quote's `price_source` is not "live" (i.e. the price is a guess / flat
- * fallback). Live prices carry no disclaimer.
+ * a quote is marked as fallback. Fixed and live prices carry no disclaimer.
  */
 
 import { useTranslations } from "next-intl";
@@ -42,7 +41,7 @@ export function CourierComparison({
 
   if (quotes.length === 0) return null;
 
-  const anyFallback = quotes.some((q) => q.price_source !== "live");
+  const anyFallback = quotes.some((q) => q.is_fallback);
 
   return (
     <fieldset className="mb-6">

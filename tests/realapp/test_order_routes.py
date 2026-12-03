@@ -141,7 +141,7 @@ class TestCreateOrder:
         data = resp.json()
         assert data["status"] == "pending"
         assert data["customer_email"] == "marie@example.com"
-        assert data["total_cents"] == 2500
+        assert data["total_cents"] == 2900
         assert len(data["items"]) == 1
         assert data["accounting_currency"] == "EUR"
         assert data["accounting_readiness_status"] == "review_required"
@@ -360,9 +360,12 @@ class TestCreateOrder:
             status = "open"
             payment_intent = None
 
+        captured_session = {}
+
         class FakeCheckoutSession:
             @staticmethod
             def create(**_kwargs):
+                captured_session.update(_kwargs)
                 return FakeSession()
 
         fake_stripe = types.ModuleType("stripe")
@@ -405,6 +408,11 @@ class TestCreateOrder:
         assert body["reserved_until"] is not None
         assert body["payment_return_token"]
         assert body["stripe_checkout_url"] == "https://checkout.example/route-card"
+
+        assert body["shipping_cents"] == 400
+        assert body["shipping_price_source"] == "fixed"
+        assert body["total_cents"] == body["items_total_cents"] + 400
+        assert captured_session["line_items"][0]["price_data"]["unit_amount"] == body["total_cents"]
 
     # 7.3: POST returns 400 on empty cart, 409 on stock issues
     async def test_checkout_empty_cart_400(self, app, db_path):

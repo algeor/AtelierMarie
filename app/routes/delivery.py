@@ -9,7 +9,6 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
-from app.database import get_db
 from app.dependencies.session import require_session
 from app.models.delivery import (
     Courier,
@@ -148,11 +147,10 @@ async def list_places(
     "/calculate",
     response_model=CalculateShippingResponse,
     summary="Calculate shipping cost",
-    description="Return a shipping quote per requested courier for the current "
-    "cart. Approximate mode (city only) is used for side-by-side comparison; "
-    "exact mode (office_id/address, one courier) refines the price. Free shipping "
-    "(items ≥ €50) short-circuits to 0¢. A courier being down yields a flat "
-    "fallback quote rather than an error — the endpoint never fails.",
+    description="Return fixed delivery fees: €4 for Sofia, €6 elsewhere in Bulgaria, "
+    "free for an item subtotal of at least €50. Accepts the legacy city/office/address "
+    "preview payload and returns one entry per courier without contacting pricing APIs. "
+    "Order creation independently enforces pricing from the actual cart.",
 )
 async def calculate_shipping(
     body: CalculateShippingRequest,
@@ -168,16 +166,15 @@ async def calculate_shipping(
             {"disabled": disabled},
         )
 
-    with get_db() as conn:
-        weight_grams = shipping_service.cart_weight_grams(conn, session_id)
-
-    quotes = await shipping_service.calculate_quotes(
-        couriers=body.couriers,
-        method=body.method,
-        city=body.city,
-        office_id=body.office_id,
-        address=body.address,
-        weight_grams=weight_grams,
-        items_total_cents=body.items_total_cents,
-    )
+    try:
+        quotes = await shipping_service.calculate_quotes(
+            couriers=body.couriers,
+            method=body.method,
+            city=body.city,
+            office_id=body.office_id,
+            address=body.address,
+            items_total_cents=body.items_total_cents,
+        )
+    except ValueError:
+        return error_response(422, "INVALID_DELIVERY_OFFICE", "Unknown delivery office")
     return CalculateShippingResponse(quotes=quotes)

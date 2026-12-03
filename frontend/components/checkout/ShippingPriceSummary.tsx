@@ -31,7 +31,7 @@ export function ShippingPriceSummary({
     0,
     FREE_SHIPPING_THRESHOLD_CENTS - itemsTotalCents,
   );
-  // Shipping is still pending until we have a concrete quote (or free-shipping
+  // Shipping is still pending until we have a destination (or free-shipping
   // qualification). Only then does it contribute to the grand total — showing
   // "pending" while silently adding 0 would understate the total (review S5).
   const isPending = shippingCents === null && !qualifiesForFree;

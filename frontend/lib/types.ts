@@ -2773,9 +2773,9 @@ export interface OfficeResponse {
   working_hours: string;
 }
 
-// --- Shipping pricing (Phase A) ---
+// --- Fixed customer shipping and legacy preview contract ---
 
-export type ShippingPriceSource = "live" | "table" | "flat";
+export type ShippingPriceSource = "live" | "table" | "flat" | "fixed";
 
 export interface ShippingQuote {
   courier: Courier;
@@ -2811,8 +2811,8 @@ export interface CalculateShippingResponse {
 }
 
 // A specific courier-served delivery place. Same-named towns are distinct
-// entries disambiguated by region + postcode — the postcode flows into pricing
-// so ambiguous towns quote live. Mirrors app/models/shipping.py:CityPlace.
+// entries disambiguated by region + postcode for delivery addressing.
+// Mirrors app/models/shipping.py:CityPlace.
 export interface CityPlace {
   name: string;
   region: string | null;

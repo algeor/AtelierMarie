@@ -9,8 +9,7 @@
  *   - OfficePicker: city search + filtered office list
  *   - DoorAddressForm: structured address fields
  *
- * Shipping price (calculate API, courier comparison, free-shipping threshold) is
- * intentionally out of scope — added by the sibling `shipping-pricing` change.
+ * The checkout page derives fixed shipping from the selected destination.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -828,6 +827,7 @@ function DoorAddressForm({
         onSelect={(place) =>
           onChange({ city: place.name, postal_code: place.postal_code ?? "" })
         }
+        onClear={() => onChange({ city: "", postal_code: "" })}
         onPostalCodeChange={(postal_code) => onChange({ postal_code })}
         error={errors.city}
         postalCodeError={errors.postalCode}
@@ -926,6 +926,7 @@ interface DoorPlaceFieldProps {
   city: string;
   postalCode: string;
   onSelect: (place: CityPlace) => void;
+  onClear: () => void;
   onPostalCodeChange: (postalCode: string) => void;
   error?: string;
   postalCodeError?: string;
@@ -941,6 +942,7 @@ function DoorPlaceField({
   city,
   postalCode,
   onSelect,
+  onClear,
   onPostalCodeChange,
   error,
   postalCodeError,
@@ -998,6 +1000,7 @@ function DoorPlaceField({
               setQuery(e.target.value);
               setConfirmed(null);
               setPostalCodeLocked(false);
+              onClear();
               setShowSuggestions(true);
             }}
             onFocus={() => setShowSuggestions(true)}
@@ -1422,7 +1425,7 @@ export function validateDelivery(
     if (!o?.courier) {
       errors.courier = t("checkout.delivery.courier.required");
     }
-    if (!o?.office_id) {
+    if (!o?.office_id || !o?.city?.trim()) {
       errors.office = t("checkout.delivery.office.required");
     } else if (o.courier === "econt" && !o.office_code) {
       errors.office = t("checkout.delivery.office.econtOfficeCodeRequired");

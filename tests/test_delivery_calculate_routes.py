@@ -1,16 +1,11 @@
-"""Integration tests for `POST /v1/delivery/calculate`.
-
-Covers task 3.3 of shipping-pricing (Phase A): approximate mode (both couriers),
-exact mode (one courier + office_id), validation errors, and free-shipping
-short-circuit. Courier clients are patched so no real HTTP is attempted.
+"""Fixed-fee preview API compatibility, validation and no courier pricing calls.
 
 Uses the module-scoped app/client (FakeSessionMiddleware) from the root conftest.
 """
 
 import pytest
 
-from app.models.shipping import ShippingQuote
-from app.services import shipping_service
+from app.services import econt_client, speedy_client
 
 
 @pytest.fixture()
@@ -30,18 +25,11 @@ def cart_with_weight(db, session_id):
 
 @pytest.fixture()
 def patch_couriers(monkeypatch):
-    async def _speedy(**kwargs):
-        return ShippingQuote(
-            courier="speedy", cents=650, price_source="live", estimated_delivery_days=2
-        )
+    async def forbidden(**kwargs):
+        raise AssertionError("Fixed previews must not call courier pricing")
 
-    async def _econt(**kwargs):
-        return ShippingQuote(
-            courier="econt", cents=590, price_source="live", estimated_delivery_days=1
-        )
-
-    monkeypatch.setattr(shipping_service.speedy_client, "calculate", _speedy)
-    monkeypatch.setattr(shipping_service.econt_client, "calculate", _econt)
+    monkeypatch.setattr(speedy_client, "calculate", forbidden)
+    monkeypatch.setattr(econt_client, "calculate", forbidden)
 
 
 class TestCalculateEndpoint:
@@ -60,9 +48,9 @@ class TestCalculateEndpoint:
         quotes = resp.json()["quotes"]
         assert len(quotes) == 2
         by_courier = {q["courier"]: q for q in quotes}
-        assert by_courier["speedy"]["cents"] == 650
-        assert by_courier["econt"]["cents"] == 590
-        assert all(q["price_source"] == "live" for q in quotes)
+        assert by_courier["speedy"]["cents"] == 400
+        assert by_courier["econt"]["cents"] == 400
+        assert all(q["price_source"] == "fixed" for q in quotes)
 
     @pytest.mark.asyncio
     async def test_exact_mode_single_courier(self, client, cart_with_weight, patch_couriers):
@@ -71,7 +59,7 @@ class TestCalculateEndpoint:
             json={
                 "method": "office",
                 "city": "София",
-                "office_id": "speedy-sf-01",
+                "office_id": "2",
                 "items_total_cents": 2000,
                 "couriers": ["speedy"],
             },
@@ -137,7 +125,7 @@ class TestCalculateEndpoint:
         assert resp.status_code == 200
         quotes = resp.json()["quotes"]
         assert all(q["cents"] == 0 for q in quotes)
-        assert all(q["price_source"] == "live" for q in quotes)
+        assert all(q["price_source"] == "fixed" for q in quotes)
 
     @pytest.mark.asyncio
     async def test_invalid_courier_rejected(self, client, cart_with_weight):
@@ -173,7 +161,7 @@ class TestCalculateEndpoint:
             json={
                 "method": "office",
                 "city": "София",
-                "office_id": "speedy-sf-01",
+                "office_id": "2",
                 "items_total_cents": 2000,
                 "couriers": ["speedy", "econt"],
             },
@@ -187,7 +175,7 @@ class TestCalculateEndpoint:
             json={
                 "method": "door",
                 "city": "София",
-                "office_id": "speedy-sf-01",
+                "office_id": "2",
                 "items_total_cents": 2000,
                 "couriers": ["speedy"],
             },
