@@ -8,6 +8,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+async function waitForHoverDismissal() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  });
+}
+
 describe("AdminInfoPopover", () => {
   it("opens on click and closes with the close button", async () => {
     const user = userEvent.setup();
@@ -64,20 +70,71 @@ describe("AdminInfoPopover", () => {
     });
   });
 
-  it("closes after the mouse leaves the popover area", () => {
-    vi.useFakeTimers();
+  it("closes after a mouse click and departure even when the icon retains focus", async () => {
+    const user = userEvent.setup();
     renderWithIntl(<AdminInfoPopover content="Desktop hover close." />);
 
     const trigger = screen.getByRole("button", { name: "More information" });
-    fireEvent.click(trigger);
+    await user.click(trigger);
+    expect(trigger).toHaveFocus();
     expect(screen.getByRole("dialog", { name: "More information" })).toBeInTheDocument();
 
-    fireEvent.mouseLeave(trigger.parentElement as HTMLElement);
-    act(() => {
-      vi.advanceTimersByTime(130);
-    });
+    await user.unhover(trigger);
+    await waitForHoverDismissal();
 
     expect(screen.queryByRole("dialog", { name: "More information" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the popup open when the mouse moves into it, then closes on departure", () => {
+    vi.useFakeTimers();
+    renderWithIntl(<AdminInfoPopover content="Readable hover help." />);
+    const trigger = screen.getByRole("button", { name: "More information" });
+    fireEvent.mouseEnter(trigger.parentElement as HTMLElement);
+    const dialog = screen.getByRole("dialog");
+    fireEvent.mouseLeave(trigger.parentElement as HTMLElement);
+    act(() => { vi.advanceTimersByTime(60); });
+    fireEvent.mouseEnter(dialog);
+    act(() => { vi.advanceTimersByTime(130); });
+    expect(dialog).toBeInTheDocument();
+    fireEvent.mouseLeave(dialog);
+    act(() => { vi.advanceTimersByTime(130); });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps keyboard-focused help open when the mouse leaves", async () => {
+    const user = userEvent.setup();
+    renderWithIntl(<AdminInfoPopover content="Keyboard help." />);
+    const trigger = screen.getByRole("button", { name: "More information" });
+    await user.tab();
+    expect(trigger).toHaveFocus();
+    await user.hover(trigger);
+    await user.unhover(trigger);
+    await waitForHoverDismissal();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.tab();
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(close).toHaveFocus();
+    await user.hover(close);
+    await user.unhover(close);
+    await waitForHoverDismissal();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("keeps touch-opened help available until explicit dismissal", async () => {
+    const user = userEvent.setup();
+    renderWithIntl(<AdminInfoPopover content="Touch help." />);
+    const trigger = screen.getByRole("button", { name: "More information" });
+    await user.pointer([{ keys: "[TouchA>]", target: trigger }, { keys: "[/TouchA]" }]);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.mouseLeave(trigger.parentElement as HTMLElement);
+    await waitForHoverDismissal();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    const close = screen.getByRole("button", { name: "Close" });
+    await user.pointer([{ keys: "[TouchA>]", target: close }, { keys: "[/TouchA]" }]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
 

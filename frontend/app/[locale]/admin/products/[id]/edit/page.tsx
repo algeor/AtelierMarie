@@ -122,7 +122,7 @@ export default function EditProductPage() {
       <div>
         <Skeleton className="mb-2 h-8 w-48" />
         <Skeleton className="mb-8 h-4 w-64" />
-        <div className="max-w-3xl space-y-4 rounded-brand border border-champagne-beige bg-cream p-6">
+        <div className="w-full space-y-4">
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-10 w-full" />
@@ -151,7 +151,7 @@ export default function EditProductPage() {
         </div>
       </div>
 
-      <div className="max-w-3xl rounded-brand border border-champagne-beige bg-cream p-6">
+      <div className="w-full">
         <ProductForm
           product={product}
           onSubmit={handleSubmit}

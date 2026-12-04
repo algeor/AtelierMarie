@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Portal } from "@/components/ui/Portal";
 import { cn } from "@/lib/utils";
@@ -19,6 +19,7 @@ export function AdminInfoPopover({ content, ariaLabel, fieldLabel, closeLabel, c
   const closeRef = useRef<HTMLButtonElement>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressFocusRef = useRef(false);
+  const interactionRef = useRef<"mouse" | "touch" | "keyboard" | null>(null);
   const triggerLabel = ariaLabel ?? (fieldLabel ? t("moreInfoAbout", { field: fieldLabel }) : t("moreInfo"));
   const dismissLabel = closeLabel ?? common("close");
 
@@ -36,10 +37,20 @@ export function AdminInfoPopover({ content, ariaLabel, fieldLabel, closeLabel, c
   }
   function closeSoon() {
     cancelClose();
-    closeTimerRef.current = setTimeout(() => { if (!contains(document.activeElement)) setOpen(false); }, 120);
+    if (interactionRef.current === "touch") return;
+    closeTimerRef.current = setTimeout(() => {
+      if (interactionRef.current !== "keyboard" || !contains(document.activeElement)) setOpen(false);
+    }, 120);
+  }
+  function handlePointerDown(event: ReactPointerEvent) {
+    cancelClose();
+    interactionRef.current = event.pointerType === "touch" ? "touch" : "mouse";
+  }
+  function handlePointerEnter(event: ReactPointerEvent) {
+    if (event.pointerType === "mouse" && interactionRef.current === "touch") interactionRef.current = "mouse";
   }
   function handleBlur(event: FocusEvent) {
-    if (!contains(event.relatedTarget)) { suppressFocusRef.current = false; dismiss(); }
+    if (!contains(event.relatedTarget)) { interactionRef.current = null; suppressFocusRef.current = false; dismiss(); }
   }
 
   useLayoutEffect(() => {
@@ -91,10 +102,11 @@ export function AdminInfoPopover({ content, ariaLabel, fieldLabel, closeLabel, c
   useEffect(() => () => cancelClose(), []);
 
   return (
-    <span ref={rootRef} className={cn("inline-flex align-middle", className)} onMouseEnter={() => { cancelClose(); setOpen(true); }} onMouseLeave={closeSoon} onBlur={handleBlur}>
+    <span ref={rootRef} className={cn("inline-flex align-middle", className)} onMouseEnter={() => { cancelClose(); setOpen(true); }} onMouseLeave={closeSoon} onBlur={handleBlur}
+      onPointerDownCapture={handlePointerDown} onPointerEnter={handlePointerEnter} onKeyDownCapture={() => { interactionRef.current = "keyboard"; }}>
       <button ref={triggerRef} type="button" aria-label={triggerLabel} aria-expanded={open} aria-haspopup="dialog" aria-controls={open ? popoverId : undefined}
         onClick={() => { suppressFocusRef.current = false; setOpen(true); }}
-        onFocus={() => { if (!suppressFocusRef.current) setOpen(true); }}
+        onFocus={() => { interactionRef.current ??= "keyboard"; if (!suppressFocusRef.current) setOpen(true); }}
         onKeyDown={(event) => { if (event.key === "Tab" && !event.shiftKey && open) { event.preventDefault(); closeRef.current?.focus(); } }}
         className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-brown focus-visible:ring-offset-2 focus-visible:ring-offset-warm-ivory lg:h-6 lg:w-6">
         <span aria-hidden="true" className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-soft-brown/35 bg-cream text-xs font-bold leading-none text-soft-brown hover:border-charcoal hover:text-charcoal">i</span>
@@ -103,7 +115,8 @@ export function AdminInfoPopover({ content, ariaLabel, fieldLabel, closeLabel, c
         <span className="admin-workspace">
         <span ref={panelRef} id={popoverId} role="dialog" aria-label={triggerLabel} style={{ position: "fixed", ...position }}
           className="z-[120] block overflow-y-auto rounded-brand border border-champagne-beige bg-cream p-3 text-left text-sm font-normal leading-6 text-charcoal shadow-lg"
-          onMouseEnter={cancelClose} onMouseLeave={closeSoon} onBlur={handleBlur}>
+          onMouseEnter={cancelClose} onMouseLeave={closeSoon} onBlur={handleBlur}
+          onPointerDownCapture={handlePointerDown} onPointerEnter={handlePointerEnter} onKeyDownCapture={() => { interactionRef.current = "keyboard"; }}>
           <button ref={closeRef} type="button" aria-label={dismissLabel} onClick={() => dismiss(true)}
             onKeyDown={(event) => {
               if (event.key !== "Tab") return;
