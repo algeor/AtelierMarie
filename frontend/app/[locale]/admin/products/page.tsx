@@ -111,6 +111,7 @@ export default function AdminProductsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const togglingRef = useRef(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -338,12 +339,16 @@ export default function AdminProductsPage() {
   }, [categories, filters, labels, productTypes, t]);
 
   async function toggleActive(product: AdminProductResponse) {
+    if (togglingRef.current) return;
     const previousActive = product.is_active;
     setConfirmDeleteId(null);
+    setError(null);
+    dismissSuccess();
     if (!previousActive && product.images.length === 0) {
       setError(t("mediaRequiredToActivate"));
       return;
     }
+    togglingRef.current = true;
     setTogglingId(product.id);
 
     // Optimistic update
@@ -361,7 +366,7 @@ export default function AdminProductsPage() {
         prev.map((p) => (p.id === updated.id ? updated : p))
       );
       showSuccess(tCommon("saved"));
-      void loadProducts();
+      await loadProducts();
     } catch (err) {
       // Rollback
       setProducts((prev) =>
@@ -371,8 +376,30 @@ export default function AdminProductsPage() {
       );
       setError(err instanceof ApiError ? getLocalizedError(err.code) : t("errors.updateProduct"));
     } finally {
+      togglingRef.current = false;
       setTogglingId(null);
     }
+  }
+
+  function renderStatusControl(product: AdminProductResponse) {
+    const label = product.is_active ? t("active") : t("inactive");
+    const missingMedia = !product.is_active && product.images.length === 0;
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-auto min-h-11 rounded-pill px-0 hover:no-underline md:min-h-11"
+        aria-label={t("status") + ": " + product.name_en + " — " + label}
+        aria-pressed={product.is_active}
+        title={missingMedia ? t("mediaRequiredToActivate") : product.is_active ? t("deactivate") : t("activate")}
+        isLoading={togglingId === product.id}
+        disabled={togglingId !== null || missingMedia}
+        onClick={() => toggleActive(product)}
+      >
+        <Badge variant={product.is_active ? "success" : "warning"}>{label}</Badge>
+      </Button>
+    );
   }
 
   async function confirmDelete(product: AdminProductResponse) {
@@ -461,7 +488,7 @@ export default function AdminProductsPage() {
       )}
 
       {error && (
-        <div className="mb-6 rounded-brand border border-error/20 bg-error/10 p-4 text-sm text-error">
+        <div role="alert" className="mb-6 rounded-brand border border-error/20 bg-error/10 p-4 text-sm text-error">
           {error}
         </div>
       )}
@@ -814,11 +841,13 @@ export default function AdminProductsPage() {
                   className="mt-1"
                 />
                 <div className="min-w-0 flex-1">
-                  <h2 className="font-heading text-lg font-semibold text-admin-text">{product.name_en}</h2>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <Badge variant={product.is_active ? "success" : "warning"}>
-                      {product.is_active ? t("active") : t("inactive")}
-                    </Badge>
+                  <h2 className="font-heading text-lg font-semibold text-admin-text">
+                    <Link href={"/admin/products/" + product.id + "/edit"} className="rounded-sm underline decoration-admin-text/30 underline-offset-4 hover:decoration-admin-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus">
+                      {product.name_en}
+                    </Link>
+                  </h2>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {renderStatusControl(product)}
                     {product.images.length > 0 ? (
                       <Badge variant="success">{t("mediaReady")}</Badge>
                     ) : (
@@ -871,15 +900,6 @@ export default function AdminProductsPage() {
                 >
                   {tCommon("edit")}
                 </Link>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  isLoading={togglingId === product.id}
-                  disabled={!product.is_active && product.images.length === 0}
-                  onClick={() => toggleActive(product)}
-                >
-                  {product.is_active ? t("deactivate") : t("activate")}
-                </Button>
                 {confirmDeleteId === product.id ? (
                   <>
                     <span className="basis-full text-xs text-admin-muted sm:basis-auto">
@@ -970,7 +990,9 @@ export default function AdminProductsPage() {
                     />
                   </td>
                   <td className="px-4 py-3 font-medium text-charcoal">
-                    {product.name_en}
+                    <Link href={"/admin/products/" + product.id + "/edit"} className="rounded-sm underline decoration-admin-text/30 underline-offset-4 hover:decoration-admin-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-focus">
+                      {product.name_en}
+                    </Link>
                   </td>
                   <td className="px-4 py-3 text-soft-brown">
                     {product.category || "—"}
@@ -1006,9 +1028,7 @@ export default function AdminProductsPage() {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <Badge variant={product.is_active ? "success" : "warning"}>
-                      {product.is_active ? t("active") : t("inactive")}
-                    </Badge>
+                    {renderStatusControl(product)}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
@@ -1018,15 +1038,6 @@ export default function AdminProductsPage() {
                       >
                         {tCommon("edit")}
                       </Link>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        isLoading={togglingId === product.id}
-                        disabled={!product.is_active && product.images.length === 0}
-                        onClick={() => toggleActive(product)}
-                      >
-                        {product.is_active ? t("deactivate") : t("activate")}
-                      </Button>
                       {confirmDeleteId === product.id ? (
                         <>
                           <span className="max-w-40 text-xs text-soft-brown">

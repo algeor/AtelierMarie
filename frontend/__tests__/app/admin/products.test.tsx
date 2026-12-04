@@ -1,4 +1,5 @@
-import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { act, screen, waitFor, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import React from "react";
 import { renderWithIntl } from "../../test-utils";
@@ -175,6 +176,14 @@ describe("Admin Products List", () => {
     mockTaxonomy();
   });
 
+  async function renderList(locale: "en" | "bg" = "en") {
+    const { AdminProvider } = await import("@/contexts/AdminContext");
+    const { AdminGuard } = await import("@/components/admin/AdminGuard");
+    const AdminProductsPage = (await import("@/app/[locale]/admin/products/page")).default;
+    renderWithIntl(<AdminProvider><AdminGuard><AdminProductsPage /></AdminGuard></AdminProvider>, { locale });
+    await screen.findAllByRole("link", { name: "Lavender Dreams" });
+  }
+
   it("renders product table with data", async () => {
     mockedGetAdminProducts.mockResolvedValue(MOCK_PRODUCT_LIST);
 
@@ -275,8 +284,7 @@ describe("Admin Products List", () => {
       expect(screen.getAllByText("Lavender Dreams").length).toBeGreaterThan(0);
     });
 
-    const deactivateButtons = screen.getAllByText("Deactivate");
-    fireEvent.click(deactivateButtons[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Status: Lavender Dreams/ })[0]!);
 
     await waitFor(() => {
       expect(mockedUpdateProduct).toHaveBeenCalledWith("lavender-dreams-300ml", {
@@ -332,8 +340,104 @@ describe("Admin Products List", () => {
       expect(screen.getAllByText("Vanilla Bourbon").length).toBeGreaterThan(0);
     });
 
-    for (const activateButton of screen.getAllByRole("button", { name: "Activate" })) {
-      expect(activateButton).toBeDisabled();
+    const statuses = screen.getAllByRole("button", { name: /^Status: Vanilla Bourbon/ });
+    expect(statuses).toHaveLength(2);
+    for (const status of statuses) {
+      expect(status).toBeDisabled();
+      expect(status).toHaveAttribute("aria-pressed", "false");
+      expect(status).toHaveAttribute("title", "Add at least one product image before activating this product.");
+      fireEvent.click(status);
+    }
+    expect(mockedUpdateProduct).not.toHaveBeenCalled();
+  });
+
+  it("links product names to editing in both layouts and removes separate activation actions", async () => {
+    mockedGetAdminProducts.mockResolvedValue(MOCK_PRODUCT_LIST);
+    await renderList();
+    const links = screen.getAllByRole("link", { name: "Lavender Dreams" });
+    expect(links).toHaveLength(2);
+    for (const link of links) expect(link).toHaveAttribute("href", "/admin/products/lavender-dreams-300ml/edit");
+    expect(screen.queryByRole("button", { name: "Activate" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Deactivate" })).not.toBeInTheDocument();
+  });
+
+  it("toggles status in both directions using Enter and Space", async () => {
+    const user = userEvent.setup();
+    let saved = { ...MOCK_PRODUCT_WITH_IMAGE, is_active: false };
+    mockedGetAdminProducts.mockImplementation(async () => ({ ...MOCK_PRODUCT_LIST, products: [saved], total: 1 }));
+    mockedUpdateProduct.mockImplementation(async (_id, patch) => {
+      saved = { ...saved, is_active: patch.is_active ?? saved.is_active };
+      return saved;
+    });
+    await renderList();
+    screen.getAllByRole("button", { name: /^Status: Lavender Dreams/ })[0]!.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => {
+      const status = screen.getAllByRole("button", { name: /^Status: Lavender Dreams/ })[0]!;
+      expect(status).toBeEnabled();
+      expect(status).toHaveAttribute("aria-pressed", "true");
+    });
+    screen.getAllByRole("button", { name: /^Status: Lavender Dreams/ })[0]!.focus();
+    await user.keyboard(" ");
+    await waitFor(() => {
+      const status = screen.getAllByRole("button", { name: /^Status: Lavender Dreams/ })[0]!;
+      expect(status).toBeEnabled();
+      expect(status).toHaveAttribute("aria-pressed", "false");
+    });
+    expect(mockedUpdateProduct).toHaveBeenNthCalledWith(1, MOCK_PRODUCT.id, { is_active: true });
+    expect(mockedUpdateProduct).toHaveBeenNthCalledWith(2, MOCK_PRODUCT.id, { is_active: false });
+  });
+
+  it("blocks duplicate status changes while saving and displays the returned status", async () => {
+    const product = MOCK_PRODUCT_WITH_IMAGE;
+    mockedGetAdminProducts.mockResolvedValueOnce({ ...MOCK_PRODUCT_LIST, products: [product] });
+    mockedGetAdminProducts.mockResolvedValue({ ...MOCK_PRODUCT_LIST, products: [{ ...product, is_active: false }] });
+    let finish!: (value: AdminProductResponse) => void;
+    mockedUpdateProduct.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await renderList();
+    const status = screen.getAllByRole("button", { name: /^Status: Lavender Dreams/ })[0]!;
+    fireEvent.click(status);
+    fireEvent.click(status);
+    expect(mockedUpdateProduct).toHaveBeenCalledTimes(1);
+    expect(status).toBeDisabled();
+    expect(status).toHaveAttribute("aria-busy", "true");
+    expect(status).toHaveAttribute("aria-pressed", "false");
+    await act(async () => finish({ ...product, is_active: false }));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Status: Lavender Dreams/ })[0]).toBeEnabled());
+    expect(screen.getAllByRole("button", { name: /^Status: Lavender Dreams/ })[0]).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("rolls back a failed status change, clears old success and allows retry", async () => {
+    const user = userEvent.setup();
+    let saved = { ...MOCK_PRODUCT_WITH_IMAGE };
+    mockedGetAdminProducts.mockImplementation(async () => ({ ...MOCK_PRODUCT_LIST, products: [saved], total: 1 }));
+    mockedUpdateProduct.mockImplementation(async (_id, patch) => {
+      saved = { ...saved, is_active: patch.is_active ?? saved.is_active };
+      return saved;
+    });
+    await renderList();
+    await user.click(screen.getAllByRole("button", { name: /^Status: Lavender Dreams/ })[0]!);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Status: Lavender Dreams/ })[0]).toBeEnabled());
+    expect(screen.getByText("Saved.", { exact: true })).toBeInTheDocument();
+    mockedUpdateProduct.mockRejectedValueOnce(new Error("Network failure"));
+    await user.click(screen.getAllByRole("button", { name: /^Status: Lavender Dreams/ })[0]!);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to update product");
+    expect(screen.queryByText("Saved.", { exact: true })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Status: Lavender Dreams/ })[0]).toHaveAttribute("aria-pressed", "false");
+    await user.click(screen.getAllByRole("button", { name: /^Status: Lavender Dreams/ })[0]!);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Status: Lavender Dreams/ })[0]).toBeEnabled());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Status: Lavender Dreams/ })[0]).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("localizes the status control in Bulgarian", async () => {
+    mockedGetAdminProducts.mockResolvedValue(MOCK_PRODUCT_LIST);
+    await renderList("bg");
+    const statuses = screen.getAllByRole("button", { name: /^Статус: Lavender Dreams/ });
+    expect(statuses).toHaveLength(2);
+    for (const status of statuses) {
+      expect(status).toHaveTextContent("Активен");
+      expect(status).toHaveAttribute("title", "Деактивирай");
     }
   });
 
