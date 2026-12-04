@@ -1,0 +1,120 @@
+/* Fourth direction: a deeper shade in the options bar's forest-green family. */
+.forest{--forest:#1c3225;--forest-dark:#203f2c;--cranberry:#203f2c;--line:#d5ddcc;--soft:#e8ecdf;background:#f8f7f1;color:#243c2e}
+.forest .preview-bar{background:#243d2e}
+.forest .announcement{background:#1c3225;color:#fffdf1}
+.forest .announcement i{color:#203f2c}
+.forest .header-wrap{background:#243d2e}
+.forest .site-header{background:#f7f5eb;border-color:#ccd3bf}
+.forest .site-nav{color:#3c5140}
+.forest .hero{background:#1c3225}
+.forest .hero-photo{left:42%;width:58%;object-position:53% 49%;filter:brightness(.97) saturate(.85)}
+.forest .hero:before{background:linear-gradient(90deg,#1c3225 0%,#1c3225 35%,#1c3225f2 42%,#1c322545 58%,#1c322500 75%)}
+.forest .hero-content{color:#fffef3;padding-left:64px;max-width:none;margin-inline:0}
+.forest .signature{stroke:#e9edd7}
+.forest .hero h1,.forest .hero h1 em{color:#d0ac65}
+.forest .hero-copy{color:#fcfbed}
+.forest .hero .eyebrow{color:#f5f5e6}
+.forest .shop-button{background:#f2f0dc;color:#243f2c}
+.forest .shop-button:hover{background:#fffdee}
+.forest .hero-caption{color:#fffdf1;text-shadow:0 1px 7px #233529}
+.forest .hero-edition{color:#203f2c;text-shadow:0 1px 4px #fff8}
+.forest .baubles{display:block;width:224px;stroke:#d0ac65;stroke-width:2.6;opacity:1;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px #46351950)}
+.forest .pine{stroke:#203f2c;opacity:1}
+.forest .hero-ribbon{display:none}
+.forest .editorial-note{background:#e8ecdf;color:#29432f;border-color:#d0d9c7}
+.forest .little-star{color:#203f2c}
+.forest .section-heading .eyebrow,.forest .product-kicker{color:#435c46}
+.forest .section-heading>a{border-color:#6f8267}
+.forest .product-description{color:#556650}
+.forest .product-ribbon,.forest .product-card:nth-child(3) .product-ribbon{color:#203f2c}
+.forest .bow-line{display:block;stroke-width:1.65}
+.forest .bow-solid{display:none}
+.forest .closing{background:#1c3225;color:#fffef3}
+.forest .closing svg{width:76px;height:96px;color:#d0ac65}
+.forest .closing .bow-line{stroke-width:2.8}
+.forest .closing [data-copy="closing"]{color:#d0ac65}
+.forest .closing small{color:#f1f2e5}
+.forest .footer{color:#52664e}
+.forest .logo-hat{position:absolute;width:35px;height:auto;max-width:none;top:-14px;left:-4px;transform:rotate(-3deg);pointer-events:none;z-index:1;filter:drop-shadow(0 1px .4px #203f2c35)}
+.sleigh-stage{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:70;contain:strict}
+.sleigh-flight{position:absolute;top:0;left:0;width:0;height:0;opacity:0;transform-origin:0 0;will-change:transform,opacity}
+.sleigh-craft{display:block;position:absolute;width:clamp(200px,25vw,345px);height:auto;max-width:none;transform:translate(-50%,-50%);filter:drop-shadow(0 6px 8px #1b2c2925)}
+.sleigh-star{position:absolute;left:0;top:0;width:50px;height:50px;opacity:0;transform:translate(-50%,-50%);filter:drop-shadow(0 0 7px #fff7ce) drop-shadow(0 0 16px #f7e1a3)}
+.sleigh-star svg{width:100%;height:100%;overflow:visible}
+.forest .preview-controls{flex-wrap:wrap}
+@media(max-width:760px){
+  .forest .hero-content{padding-left:20px}
+  .forest .hero-photo{left:0;top:0;width:100%;height:48%;object-position:56% 33%;filter:brightness(.94) saturate(.86)}
+  .forest .hero:before{background:linear-gradient(180deg,#1c322500 8%,#1c322508 19%,#1c3225f5 42%,#1c3225 48%)}
+  .forest .logo-hat{width:31px;top:-13px;left:-4px}
+  .forest .hero h1{font-size:48px}
+  .forest .hero h1 em{font-size:.87em}
+  .forest .hero-copy{max-width:330px}
+  .forest .baubles{width:181px;filter:drop-shadow(0 1px 1px #46351950)}
+  .forest .preview-controls{justify-content:flex-start;gap:5px}
+  .forest .preview-controls a{padding:8px 9px}
+  .forest .preview-controls button{padding:8px 10px;margin-left:auto}
+  .sleigh-craft{width:210px}
+}
+@media(max-width:360px){
+  .forest .hero-content{padding-left:16px}
+  .forest .hero h1{font-size:43px}
+  .forest .preview-controls a,.forest .preview-controls button{font-size:9px;padding:8px 7px}
+  .sleigh-craft{width:180px}
+}
+@media(prefers-reduced-motion:reduce){.sleigh-stage{display:none}}
+
+/* Sixth direction: brand beside the hero M; balanced, larger navigation. */
+.forest .header-wrap{padding:0;background:#1c3225}
+.forest .site-header{display:block;max-width:none;min-height:0;margin:0;padding:12px 64px;background:transparent;border:0;border-bottom:1px solid rgb(208 172 101 / .42);border-radius:0;box-shadow:none}
+.header-main-row{display:grid;grid-template-columns:minmax(76px,1fr) minmax(0,640px) minmax(76px,1fr);align-items:center;gap:24px;min-height:64px}
+.hero-brand-lockup{display:flex;align-items:center;gap:16px;margin-bottom:29px}
+.forest .hero-brand-lockup .signature{display:block;width:65px;height:48px;flex:0 0 auto;margin:0}
+.forest .wordmark{display:inline-block;color:#fff;font-size:40px;line-height:1.2;letter-spacing:-.025em}
+.forest .wordmark .logo-hat{width:48px;top:-19px;left:-6px}
+.forest .language-button{grid-column:1;grid-row:1;justify-self:start;min-width:76px;min-height:48px;padding:12px 0;text-align:left;font-size:13px;letter-spacing:.06em;color:#f4efdc}
+.forest .header-actions{grid-column:3;grid-row:1;justify-self:end;display:grid;place-items:center;min-width:48px;min-height:48px;color:#f4efdc}
+.forest .bag{width:23px;height:27px;stroke-width:1.25}
+.forest .site-nav{grid-column:2;grid-row:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;width:100%;margin:0;color:#f4efdc;font-size:16px;line-height:1.25}
+.forest .site-nav a{position:relative;display:flex;align-items:center;justify-content:center;min-height:48px;padding:12px;text-align:center;font-weight:500;white-space:normal}
+.forest .site-nav a[aria-current],.forest .site-nav a:hover{color:#d0ac65}
+.forest .site-nav a[aria-current]::after{content:'';position:absolute;bottom:2px;left:calc(50% - 14px);width:28px;height:2px;background:#d0ac65}
+.forest .site-header a:focus-visible,.forest .site-header button:focus-visible,.forest .wordmark:focus-visible{outline-color:#d0ac65}
+.product-corner-decoration{position:absolute;top:0;right:0;width:60%;max-width:220px;height:auto;color:#244a34;pointer-events:none;filter:drop-shadow(0 1px .5px #49341940)}
+.corner-ribbon{fill:none;stroke:currentColor;stroke-width:1.45;stroke-linecap:round;stroke-linejoin:round}
+.corner-stars{fill:currentColor;stroke:none}
+@media(max-width:760px){
+ .forest .site-header{padding:4px 20px 7px}
+ .header-main-row{grid-template-columns:1fr 1fr;gap:0 12px;min-height:0}
+ .hero-brand-lockup{gap:12px;margin-bottom:23px}
+ .forest .hero-brand-lockup .signature{width:46px;height:36px}
+ .forest .wordmark{font-size:30px}
+ .forest .wordmark .logo-hat{width:38px;top:-15px;left:-5px}
+ .forest .language-button{font-size:11px;min-width:64px}
+ .forest .header-actions{grid-column:2;min-width:44px}
+ .forest .site-nav{grid-column:1/-1;grid-row:2;gap:4px;font-size:14px}
+ .forest .site-nav a{min-height:50px;padding:10px 4px}
+}
+@media(max-width:360px){
+ .forest .site-header{padding-inline:16px}
+ .hero-brand-lockup{gap:10px}
+ .forest .hero-brand-lockup .signature{width:40px;height:32px}
+ .forest .wordmark{font-size:27px}
+ .forest .wordmark .logo-hat{width:34px;top:-14px;left:-4px}
+ .forest .language-button{min-width:54px;font-size:10px}
+ .forest .site-nav{font-size:13px}
+}
+
+/* Reference fit: slanted brim over the A, pompom falling to its left. */
+.forest .hero-brand-lockup .wordmark{transform:translateY(6px)}
+.forest .hero-brand-lockup .logo-hat{width:40px;top:-11px;left:-7px;transform:none}
+.forest .header-actions{display:flex;align-items:center;gap:18px}
+.preview-login{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:10px 6px;font-size:16px;color:#f4efdc;white-space:nowrap}
+.preview-login:hover{color:#d0ac65}
+@media(max-width:760px){.forest .hero-brand-lockup .wordmark{transform:translateY(4px)}.forest .hero-brand-lockup .logo-hat{width:31px;top:-9px;left:-6px}.forest .header-actions{gap:15px}.preview-login{font-size:14px}}
+@media(max-width:360px){.forest .hero-brand-lockup .logo-hat{width:28px;top:-8px;left:-5px}}
+
+/* Center the fur brim over the A apex, allowing for the left-hand pompom. */
+.forest .hero-brand-lockup .logo-hat{top:-8px;left:50%;transform:translateX(-64%)}
+@media(max-width:760px){.forest .hero-brand-lockup .logo-hat{top:-6px;left:50%}}
+@media(max-width:360px){.forest .hero-brand-lockup .logo-hat{top:-5px;left:50%}}

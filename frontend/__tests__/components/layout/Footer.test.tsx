@@ -25,6 +25,17 @@ describe("Footer", () => {
     authState.isAuthenticated = false;
   });
 
+  it("keeps every original link and control in the seasonal footer", () => {
+    const normal = renderWithIntl(<Footer />);
+    const links = screen.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")]);
+    const controls = screen.getAllByRole("button").map((button) => button.textContent);
+    normal.unmount();
+    renderWithIntl(<Footer christmasTheme />);
+    expect(screen.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual(links);
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(controls);
+    expect(screen.getByText("A little warmth goes a long way.")).toBeInTheDocument();
+  });
+
   it("shows Sign In only for a confirmed anonymous user", () => {
     renderWithIntl(<Footer />);
     expect(screen.getByRole("button", { name: "Sign In" })).toBeInTheDocument();

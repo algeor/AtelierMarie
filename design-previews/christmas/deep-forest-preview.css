@@ -1,0 +1,65 @@
+/* Fourth direction: a deeper shade in the options bar's forest-green family. */
+.forest{--forest:#1c3225;--forest-dark:#203f2c;--cranberry:#203f2c;--line:#d5ddcc;--soft:#e8ecdf;background:#f8f7f1;color:#243c2e}
+.forest .preview-bar{background:#243d2e}
+.forest .announcement{background:#1c3225;color:#fffdf1}
+.forest .announcement i{color:#203f2c}
+.forest .header-wrap{background:#243d2e}
+.forest .site-header{background:#f7f5eb;border-color:#ccd3bf}
+.forest .site-nav{color:#3c5140}
+.forest .hero{background:#1c3225}
+.forest .hero-photo{left:42%;width:58%;object-position:53% 49%;filter:brightness(.97) saturate(.85)}
+.forest .hero:before{background:linear-gradient(90deg,#1c3225 0%,#1c3225 35%,#1c3225f2 42%,#1c322545 58%,#1c322500 75%)}
+.forest .hero-content{color:#fffef3;padding-left:64px;max-width:none;margin-inline:0}
+.forest .signature{stroke:#e9edd7}
+.forest .hero h1,.forest .hero h1 em{color:#d0ac65}
+.forest .hero-copy{color:#fcfbed}
+.forest .hero .eyebrow{color:#f5f5e6}
+.forest .shop-button{background:#f2f0dc;color:#243f2c}
+.forest .shop-button:hover{background:#fffdee}
+.forest .hero-caption{color:#fffdf1;text-shadow:0 1px 7px #233529}
+.forest .hero-edition{color:#203f2c;text-shadow:0 1px 4px #fff8}
+.forest .baubles{display:block;width:224px;stroke:#d0ac65;stroke-width:2.6;opacity:1;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px #46351950)}
+.forest .pine{stroke:#203f2c;opacity:1}
+.forest .hero-ribbon{display:none}
+.forest .editorial-note{background:#e8ecdf;color:#29432f;border-color:#d0d9c7}
+.forest .little-star{color:#203f2c}
+.forest .section-heading .eyebrow,.forest .product-kicker{color:#435c46}
+.forest .section-heading>a{border-color:#6f8267}
+.forest .product-description{color:#556650}
+.forest .product-ribbon,.forest .product-card:nth-child(3) .product-ribbon{color:#203f2c}
+.forest .bow-line{display:block;stroke-width:1.65}
+.forest .bow-solid{display:none}
+.forest .closing{background:#1c3225;color:#fffef3}
+.forest .closing svg{width:76px;height:96px;color:#d0ac65}
+.forest .closing .bow-line{stroke-width:2.8}
+.forest .closing [data-copy="closing"]{color:#d0ac65}
+.forest .closing small{color:#f1f2e5}
+.forest .footer{color:#52664e}
+.forest .logo-hat{position:absolute;width:35px;height:auto;max-width:none;top:-14px;left:-4px;transform:rotate(-3deg);pointer-events:none;z-index:1;filter:drop-shadow(0 1px .4px #203f2c35)}
+.sleigh-stage{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:70;contain:strict}
+.sleigh-flight{position:absolute;top:0;left:0;width:0;height:0;opacity:0;transform-origin:0 0;will-change:transform,opacity}
+.sleigh-craft{display:block;position:absolute;width:clamp(200px,25vw,345px);height:auto;max-width:none;transform:translate(-50%,-50%);filter:drop-shadow(0 6px 8px #1b2c2925)}
+.sleigh-star{position:absolute;left:0;top:0;width:50px;height:50px;opacity:0;transform:translate(-50%,-50%);filter:drop-shadow(0 0 7px #fff7ce) drop-shadow(0 0 16px #f7e1a3)}
+.sleigh-star svg{width:100%;height:100%;overflow:visible}
+.forest .preview-controls{flex-wrap:wrap}
+@media(max-width:760px){
+  .forest .hero-content{padding-left:20px}
+  .forest .hero-photo{left:0;top:0;width:100%;height:48%;object-position:56% 33%;filter:brightness(.94) saturate(.86)}
+  .forest .hero:before{background:linear-gradient(180deg,#1c322500 8%,#1c322508 19%,#1c3225f5 42%,#1c3225 48%)}
+  .forest .logo-hat{width:31px;top:-13px;left:-4px}
+  .forest .hero h1{font-size:48px}
+  .forest .hero h1 em{font-size:.87em}
+  .forest .hero-copy{max-width:330px}
+  .forest .baubles{width:181px;filter:drop-shadow(0 1px 1px #46351950)}
+  .forest .preview-controls{justify-content:flex-start;gap:5px}
+  .forest .preview-controls a{padding:8px 9px}
+  .forest .preview-controls button{padding:8px 10px;margin-left:auto}
+  .sleigh-craft{width:210px}
+}
+@media(max-width:360px){
+  .forest .hero-content{padding-left:16px}
+  .forest .hero h1{font-size:43px}
+  .forest .preview-controls a,.forest .preview-controls button{font-size:9px;padding:8px 7px}
+  .sleigh-craft{width:180px}
+}
+@media(prefers-reduced-motion:reduce){.sleigh-stage{display:none}}

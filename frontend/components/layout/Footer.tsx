@@ -1,3 +1,5 @@
+import { ChristmasClosing } from "@/components/seasonal/ChristmasClosing";
+import christmas from "@/components/seasonal/Christmas.module.css";
 import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { INSTAGRAM_URL, TIKTOK_URL } from "@/lib/social";
@@ -46,7 +48,7 @@ function TikTokIcon({ className }: { className?: string }) {
   );
 }
 
-export function Footer({ isAtelierPage = false }: { isAtelierPage?: boolean }) {
+export function Footer({ isAtelierPage = false, christmasTheme = false }: { isAtelierPage?: boolean; christmasTheme?: boolean }) {
   const t = useTranslations();
   const locale = useLocale() as Locale;
   const currentYear = new Date().getFullYear();
@@ -89,10 +91,12 @@ export function Footer({ isAtelierPage = false }: { isAtelierPage?: boolean }) {
     <footer
       className={cn(
         "relative overflow-hidden py-12 text-text lg:py-16",
-        isAtelierPage ? "bg-text" : "bg-accent"
+        isAtelierPage ? "bg-text" : "bg-accent",
+        christmasTheme && christmas.footer
       )}
       role="contentinfo"
     >
+      {christmasTheme && <ChristmasClosing />}
       <div className="pointer-events-none absolute -bottom-5 left-1/2 z-0 -translate-x-1/2 whitespace-nowrap font-heading text-[17vw] leading-none text-accent-foreground/10 rebrand-footer-wordmark-reveal">
         ATELIER MARIE
       </div>

@@ -12,6 +12,9 @@ import { LanguageToggle } from "@/components/layout/LanguageToggle";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Portal } from "@/components/ui/Portal";
 import { useFocusTrap } from "@/lib/useFocusTrap";
+import { ChristmasWordmark } from "@/components/seasonal/ChristmasBrand";
+import { CHRISTMAS_ENABLED } from "@/lib/christmas";
+import christmas from "@/components/seasonal/Christmas.module.css";
 import { cn } from "@/lib/utils";
 
 const headerLinkClass =
@@ -68,7 +71,9 @@ export function Header() {
       <header
         className={cn(
           "sticky top-0 z-50 px-3 py-3 sm:px-4",
-          isAtelierPage ? "bg-text" : "bg-accent"
+          isAtelierPage ? "bg-text" : "bg-accent",
+          CHRISTMAS_ENABLED && christmas.header,
+          CHRISTMAS_ENABLED && christmas.headerWithBrand
         )}
       >
         <nav
@@ -78,9 +83,9 @@ export function Header() {
           {/* Logo */}
           <Link
             href="/"
-            className="font-heading text-xl text-text transition-colors duration-fast hover:text-accent active:text-accent focus-visible:outline-none focus-visible:text-accent focus-visible:underline focus-visible:underline-offset-4 md:col-start-1 md:row-start-1 md:whitespace-nowrap md:text-2xl"
+            className={cn("font-heading text-xl text-text transition-colors duration-fast hover:text-accent active:text-accent focus-visible:outline-none focus-visible:text-accent focus-visible:underline focus-visible:underline-offset-4 md:col-start-1 md:row-start-1 md:whitespace-nowrap md:text-2xl", CHRISTMAS_ENABLED && christmas.innerPageBrand)}
           >
-            Atelier Marie
+            {CHRISTMAS_ENABLED ? <ChristmasWordmark compact /> : "Atelier Marie"}
           </Link>
 
           {/* Tablet navigation gets its own row; wide desktop shares the top row. */}
@@ -103,8 +108,8 @@ export function Header() {
           </ul>
 
           {/* Right side: desktop language/auth + mobile menu + cart */}
-          <div className="flex items-center gap-2 sm:gap-3 md:col-start-2 md:row-start-1 md:min-h-14 md:justify-end md:gap-4 xl:col-start-3">
-            <div className="hidden md:block">
+          <div className={cn("flex items-center gap-2 sm:gap-3 md:col-start-2 md:row-start-1 md:min-h-14 md:justify-end md:gap-4 xl:col-start-3", CHRISTMAS_ENABLED && christmas.headerUtilities)}>
+            <div className={CHRISTMAS_ENABLED ? christmas.inlineLanguage : "hidden md:block"}>
               <LanguageToggle />
             </div>
 
@@ -114,6 +119,7 @@ export function Header() {
                 aria-current={isLinkActive("/admin") ? "page" : undefined}
                 className={cn(
                   headerLinkClass,
+                  CHRISTMAS_ENABLED && christmas.adminShortcut,
                   isLinkActive("/admin") && "text-text underline underline-offset-4"
                 )}
               >
@@ -121,7 +127,7 @@ export function Header() {
               </Link>
             ) : null}
 
-            <div className="hidden md:block">{renderAuthControl()}</div>
+            <div className={CHRISTMAS_ENABLED ? christmas.headerAuth : "hidden md:block"}>{renderAuthControl()}</div>
 
             <button
               type="button"

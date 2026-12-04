@@ -1,5 +1,7 @@
 "use client";
 
+import { CHRISTMAS_ENABLED } from "@/lib/christmas";
+import christmas from "@/components/seasonal/Christmas.module.css";
 import { useMemo, useRef } from "react";
 import { Link } from "@/i18n/navigation";
 import { ScrollReveal } from "@/components/motion";
@@ -79,6 +81,8 @@ export function ProductCard({
             sizes={productImageSizes[view]}
             className={cn(
               "editorial-image-settle shadow-sm shadow-border/10",
+              CHRISTMAS_ENABLED && christmas.productDecoration,
+              CHRISTMAS_ENABLED && (view === "list" ? christmas.productList : christmas.productWithSave),
               view === "grid" && "aspect-square md:aspect-[4/5]",
               view === "list" && "col-start-1 row-span-2 row-start-1",
             )}
@@ -100,6 +104,8 @@ export function ProductCard({
           "absolute right-3 top-3 z-10",
           view === "compact" && "right-2 top-2",
           view === "list" && "left-2 right-auto top-2",
+          CHRISTMAS_ENABLED && view !== "list" && christmas.productSave,
+          CHRISTMAS_ENABLED && view === "compact" && christmas.productSaveCompact,
         )}
       />
       <div className={cn(

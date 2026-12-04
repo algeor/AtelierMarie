@@ -1,5 +1,7 @@
 "use client";
 
+import { CHRISTMAS_ENABLED } from "@/lib/christmas";
+import christmas from "@/components/seasonal/Christmas.module.css";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { useTranslations } from "next-intl";
 import { AddToCartButton } from "@/components/cart/AddToCartButton";
@@ -263,7 +265,7 @@ function FeaturedProductCard({
           name={product.name}
           imageUrl={product.video?.poster_url ?? product.primary_image_url}
           sizes="(max-width: 1024px) 82vw, 64vw"
-          className="featured-preview-card__image aspect-[4/4.35] shadow-2xl shadow-text/10 lg:aspect-[16/9]"
+          className={cn("featured-preview-card__image aspect-[4/4.35] shadow-2xl shadow-text/10 lg:aspect-[16/9]", CHRISTMAS_ENABLED && christmas.productDecoration)}
         />
       </Link>
 

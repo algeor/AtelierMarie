@@ -1,0 +1,228 @@
+/* Public storefront only. :has also carries the costume into body-level portals;
+   the admin layout never renders this marker and keeps its existing palette. */
+:global(body):has(.storefront),
+.storefront {
+  --color-page: 248 247 241;
+  --color-surface: 242 240 220;
+  --color-text: 28 50 37;
+  --color-muted: 68 83 68;
+  --color-border: 188 182 151;
+  --color-primary: 208 172 101;
+  --color-primary-hover: 223 190 121;
+  --color-primary-foreground: 28 50 37;
+  --color-accent: 36 74 52;
+  --color-accent-soft: 213 224 207;
+  --color-focus: 36 74 52;
+}
+.storefront { background: rgb(var(--color-page)); }
+/* The existing filter drawer lives inside an isolated editorial section.
+   Keep the sticky header beneath that modal while it is open. */
+.storefront:has(:global(.product-menu-drawer)) .header { z-index: 0; }
+.storefront :global(.featured-preview-card__panel) { background-color: #f8f7f1; }
+.innerPageBrand { grid-column: 1; grid-row: 1; }
+.wordmark.compactWordmark { font-size: 26px; transform: none; }
+.compactWordmark .hat.hat { width: 27px; top: -5px; }
+.inlineLanguage > div > button { min-height: 48px; color: #f4efdc; }
+.inlineLanguage > div > button > span { color: inherit; }
+.inlineLanguage > div > button:hover { background: #2e4937; }
+
+.home {
+  --color-accent: 36 74 52;
+  --color-focus: 36 74 52;
+}
+.header.header {
+  background: #1c3225;
+  padding: 12px 64px;
+  border-bottom: 1px solid rgb(208 172 101 / 42%);
+}
+.header nav {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(0, 780px) minmax(150px, 1fr);
+  gap: 24px;
+  max-width: none;
+  min-height: 64px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.header nav > ul { grid-column: 2; grid-row: 1; border: 0; padding: 0; gap: 4px; justify-content: space-evenly; }
+.header nav > ul a,
+.headerUtilities > a,
+.headerUtilities > button,
+.headerAuth > button {
+  align-items: center;
+  justify-content: center;
+  color: #f4efdc;
+  min-height: 48px;
+  min-width: 48px;
+  font-size: 16px;
+}
+.header nav > ul a { display: inline-flex; padding-inline: 10px; }
+.headerAuth > button, .headerUtilities > a { display: inline-flex; }
+.header nav > ul a[aria-current], .header nav > ul a:hover, .headerAuth > button:hover { color: #d0ac65; }
+.headerUtilities.headerUtilities { grid-column: 3; grid-row: 1; justify-content: end; gap: 16px; }
+.headerAuth > div > button { min-height: 48px; min-width: 48px; }
+.headerAuth > button { white-space: nowrap; }
+.header a:focus-visible, .header button:focus-visible { outline: 2px solid #d0ac65; outline-offset: 4px; }
+
+.hero.hero { background: #1c3225; color: #fffef3; min-height: 78svh; }
+.heroMedia.heroMedia { left: 32%; width: 68%; filter: brightness(.97) saturate(.85); }
+.heroOverlay { background: linear-gradient(90deg, #1c3225 0%, #1c3225 34%, #1c3225fa 38%, #1c3225de 44%, #1c32258c 52%, #1c32252e 62%, #1c322500 74%); }
+.heroContent.heroContent { max-width: none; margin-inline: 0; padding: 56px 64px 80px; justify-content: flex-start; min-height: max(640px, 78svh); }
+.heroCopy.heroCopy { max-width: min(43vw, 680px); animation: none; }
+.heroContent h1 { color: #d0ac65; letter-spacing: -.035em; overflow-wrap: break-word; }
+.heroContent p { color: #fcfbed; }
+.heroContent a { background: #f2f0dc; color: #243f2c; box-shadow: none; }
+.heroContent a:hover { background: #fffdee; }
+.brand { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 29px; }
+.signature.signature { width: 165px; height: 123.75px; flex: 0 0 auto; color: #fffef3; }
+.wordmark { display: inline-block; color: white; font-size: 40px; line-height: 1.2; letter-spacing: -.025em; transform: translateY(6px); white-space: nowrap; }
+.hatLetter { position: relative; display: inline-block; }
+.hat.hat { position: absolute; width: 40px; height: auto; max-width: none; top: -8px; left: 50%; transform: translateX(-64%); pointer-events: none; }
+.ornaments { position: absolute; top: 0; right: 8%; width: 224px; height: auto; z-index: 1; pointer-events: none; filter: drop-shadow(0 1px 1px #46351950); }
+
+.productDecoration::after { content: ''; position: absolute; top: 0; right: 0; width: 60%; max-width: 220px; aspect-ratio: 220 / 180; background: url('/seasonal/christmas/product-corner.svg') center / contain no-repeat; pointer-events: none; }
+/* Bookmark at left; garland anchored to the upper-right corner. */
+.productWithSave::after { max-width: min(220px, calc(100% - 64px)); }
+.productSave.productSave { left: 12px; right: auto; }
+.productSaveCompact.productSaveCompact { left: 8px; }
+/* List cards have their saved control on the left and a narrow photo. */
+.productList::after { width: 45%; }
+
+.footer.footer { --color-accent: 208 172 101; --color-text: 255 254 243; --color-muted: 235 235 220; --color-border: 208 172 101; background: #1c3225; color: #fffef3; }
+.footer :global(.landing-footer-panel) { background: transparent; border: 0; box-shadow: none; border-radius: 0; padding-inline: 0; }
+.closing { position: relative; text-align: center; padding: 12px 20px 72px; margin-bottom: 48px; border-bottom: 1px solid rgb(208 172 101 / 28%); }
+.closing > img { display: block; margin: 0 auto 22px; width: 76px; height: 96px; }
+.closingLabel { font-size: 11px; letter-spacing: .2em; text-transform: uppercase; }
+.closingHeading { margin: 18px auto; max-width: 760px; color: #d0ac65; font-size: clamp(32px, 4vw, 54px); line-height: 1.2; }
+.closing > p:last-child { font-size: 14px; color: #f1f2e5; }
+
+.sleighStage { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 40; contain: strict; }
+.sleighStage[data-phase='finished'] { display: none; }
+.sleighFlight { position: absolute; top: 0; left: 0; width: 0; height: 0; opacity: 0; transform-origin: 0 0; will-change: transform, opacity; }
+.sleighCraft { display: block; position: absolute; width: clamp(200px, 25vw, 345px); height: auto; max-width: none; transform: translate(-50%, -50%); filter: drop-shadow(0 6px 8px #1b2c2925); }
+.sleighStar { position: absolute; width: 50px; height: 50px; opacity: 0; filter: drop-shadow(0 0 7px #fff7ce) drop-shadow(0 0 16px #f7e1a3); }
+.sleighStar svg { width: 100%; height: 100%; overflow: visible; }
+
+@media (min-width: 1200px) {
+  .headerWithBrand nav { grid-template-columns: auto minmax(0, 1fr) auto; gap: 20px; }
+  .headerWithBrand nav > ul { justify-content: center; gap: 12px; }
+  .headerWithBrand nav > ul a { padding-inline: 7px; }
+}
+@media (max-width: 1199px) {
+  .header.header { padding: 8px 32px; }
+  .header nav { grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  .headerUtilities.headerUtilities { grid-column: 2; }
+  .header nav > ul { grid-column: 1 / -1; grid-row: 2; justify-content: center; gap: 8px; border-top: 1px solid rgb(208 172 101 / 25%); }
+  .heroContent.heroContent { padding-inline: 48px; }
+  .heroCopy.heroCopy { max-width: 52%; }
+  .wordmark { font-size: 36px; }
+}
+@media (max-width: 767px) {
+  .header.header { padding: 4px 20px; }
+  .header nav { min-height: 56px; }
+  .headerUtilities.headerUtilities { gap: 10px; }
+  .headerAuth > button { font-size: 14px; }
+  /* The existing mobile drawer retains the full Admin destination. */
+  .headerUtilities > .adminShortcut { display: none; }
+  .headerWithBrand .innerPageBrand { grid-column: 1 / -1; grid-row: 1; justify-self: center; padding: 12px 0 8px; }
+  .headerWithBrand .headerUtilities { grid-column: 1 / -1; grid-row: 2; width: 100%; }
+  .headerWithBrand .inlineLanguage { margin-right: auto; }
+  .innerPageBrand .wordmark.compactWordmark { font-size: 26px; transform: none; }
+  .compactWordmark .hat.hat { width: 27px; top: -5px; }
+  .heroMedia.heroMedia { left: 0; width: 100%; height: 48%; }
+  .heroMedia img { object-position: 56% 33%; }
+  .heroOverlay { background: linear-gradient(180deg, #1c322500 8%, #1c322508 19%, #1c3225f5 42%, #1c3225 48%); }
+  .heroContent.heroContent { padding: 280px 20px 48px; min-height: 760px; }
+  .heroCopy.heroCopy { max-width: 100%; }
+  .heroContent h1 { font-size: 48px; max-width: 580px; }
+  .heroContent p { max-width: 440px; }
+  .brand { gap: 12px; margin-bottom: 23px; }
+  .signature.signature { width: 120px; height: 90px; }
+  .wordmark { font-size: 30px; transform: translateY(4px); }
+  .hat.hat { width: 31px; top: -6px; }
+  .ornaments { width: 181px; right: 5%; }
+  .sleighCraft { width: 210px; }
+}
+@media (max-width: 360px) {
+  .header.header { padding-inline: 16px; }
+  .headerUtilities.headerUtilities { gap: 4px; }
+  .heroContent.heroContent { padding-inline: 16px; }
+  .heroContent h1 { font-size: 43px; }
+  .brand { gap: 10px; }
+  .signature.signature { width: 108px; height: 81px; }
+  .wordmark { font-size: 27px; }
+  .hat.hat { width: 28px; top: -5px; }
+  .sleighCraft { width: 180px; }
+}
+@media (prefers-reduced-motion: reduce) { .sleighStage { display: none; } }
+
+.storefront :global(section.bg-text) h1 { color: #d0ac65; }
+
+/* Quiet language hover: gold text, no raised box or glowing halo. */
+.inlineLanguage > div > button:is(:hover, :active, [aria-expanded='true']) {
+  background: transparent;
+  color: #d0ac65;
+  box-shadow: none;
+  transform: none;
+  animation: none;
+}
+.inlineLanguage > div > button::after { display: none; }
+.inlineLanguage > div > button:focus-visible {
+  outline: none;
+  box-shadow: inset 0 -2px 0 #d0ac65;
+  background: transparent;
+  transform: none;
+}
+
+/* Retain the original homepage cards, dressed in soft champagne gold. */
+.home :global([class~='bg-[rgb(248_241_241)]']) {
+  background: linear-gradient(135deg, #f4ecd9, #e9d7b0);
+  border-color: rgb(208 172 101 / 45%);
+  --tw-ring-color: rgb(208 172 101 / 45%);
+}
+
+.heroFirstLine { color: #fff; }
+.heroActions.heroActions { flex-direction: row; align-items: stretch; }
+.heroContent a.collectionButton {
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #d0ac65;
+  border-radius: 8px;
+  padding: 12px 24px;
+  background: transparent;
+  color: #d0ac65;
+  font-weight: 600;
+  text-align: center;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.heroContent a.collectionButton:hover { background: #d0ac65; color: #1c3225; }
+.heroContent a.collectionButton:focus-visible { outline: 2px solid #d0ac65; outline-offset: 4px; }
+@media (max-width: 767px) {
+  .heroActions > a { flex: 1; min-width: 0; padding-inline: 12px; font-size: 14px; text-align: center; }
+  .heroContent a.collectionButton { padding-inline: 12px; }
+}
+
+.brandEyebrow {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  text-align: right;
+  margin-bottom: 11px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .18em;
+  line-height: 1.6;
+  text-transform: uppercase;
+}
+@media (max-width: 767px) { .brandEyebrow { margin-bottom: 8px; font-size: 9px; letter-spacing: .14em; } }
+
+@media (max-width: 360px) { .brandEyebrow { margin-bottom: 7px; } }
+
+.headingBlock { display: grid; grid-template-columns: minmax(0, max-content); width: fit-content; max-width: 100%; }
+.headingBlock h1 { width: max-content; max-width: 100%; }

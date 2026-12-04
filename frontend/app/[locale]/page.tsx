@@ -1,3 +1,5 @@
+import { CHRISTMAS_ENABLED } from "@/lib/christmas";
+import christmas from "@/components/seasonal/Christmas.module.css";
 import type { Metadata } from "next";
 import { getHome, getProducts, getPublicSiteMedia } from "@/lib/api";
 import { getTranslations } from "next-intl/server";
@@ -226,7 +228,7 @@ export default async function HomePage({ params }: { params: Promise<{ locale: L
   };
 
   return (
-    <main className="bg-page text-text">
+    <main className={`bg-page text-text ${CHRISTMAS_ENABLED ? christmas.home : ""}`}>
       {homeSections.map(renderHomeSection)}
     </main>
   );

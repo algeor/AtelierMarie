@@ -4321,5 +4321,16 @@
         ]
       }
     ]
+  },
+  "christmas": {
+    "collection": "Christmas Collection",
+    "heroEyebrow": "Christmas at the atelier · 2026",
+    "heroLineOne": "Small treasures.",
+    "heroLineTwo": "Warm Christmas",
+    "heroLineThree": "moments.",
+    "heroDescription": "For the people who make your world a little warmer. Discover thoughtful, handcrafted pieces to give and to keep.",
+    "closingLabel": "From our atelier to your home",
+    "closing": "A little warmth goes a long way.",
+    "closingBody": "Objects made slowly. Moments that stay with you."
   }
 }
