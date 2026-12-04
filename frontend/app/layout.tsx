@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     description: SEO.siteDescription,
   },
   icons: {
-    icon: "/favicon-atelier.svg",
+    icon: "/favicon-atelier.svg?v=signature-m",
   },
 };
 
